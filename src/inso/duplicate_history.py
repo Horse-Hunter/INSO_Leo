@@ -39,7 +39,7 @@ from src.core import (
 )
 from src.core.mpn import inso_lookup_query, lookup_mpn_matches, lookup_mpn_prefix
 
-from .session import InsoOperationAccess, SecurityViolation
+from .session import InsoOperationAccess, SecurityViolation, is_inso_list_url
 
 # ---------------------------------------------------------------------------
 # Verified read-only selectors (read-only discovery, 2026-09-26)
@@ -613,7 +613,7 @@ class PlaywrightProcurementHistoryPage:
             if value <= 0:
                 raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
             return value
-        if not urlsplit(frame.url).path.casefold().endswith(BUSINESS_INQUIRY_LIST_PATH.casefold()):
+        if not is_inso_list_url(frame.url):
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.HISTORY_LIST_UNAVAILABLE)
         if not bounded_browser_call(frame.locator("#DetailField_FenLan"), 'input_value'):
             bounded_browser_call(frame, 'wait_for_function', "() => !!document.querySelector('#DetailField_FenLan')?.value", timeout=remaining_ms())
@@ -790,7 +790,7 @@ class PlaywrightDuplicateHistoryPage:
         if (
             parsed.scheme != "https"
             or parsed.hostname != "yingsuo.alperp.cn"
-            or not parsed.path.casefold().endswith("/innerenquiry/yewuxj/list.aspx")
+            or not is_inso_list_url(url)
             or parsed.username
             or parsed.password
         ):
@@ -1243,9 +1243,7 @@ class PlaywrightDuplicateHistoryPage:
     def _verify_list_identity(self, expected_url: str | None = None) -> None:
         current_url = str(getattr(self._page, "url", ""))
         current = urlsplit(current_url)
-        path_ok = current.path.casefold().endswith(
-            "/innerenquiry/yewuxj/list.aspx"
-        )
+        path_ok = is_inso_list_url(current_url)
         if (
             current.scheme != "https"
             or current.hostname != "yingsuo.alperp.cn"
@@ -1272,9 +1270,7 @@ class PlaywrightDuplicateHistoryPage:
             matches = [
                 frame
                 for frame in page.frames
-                if urlsplit(frame.url).path.casefold().endswith(
-                    "/innerenquiry/yewuxj/list.aspx"
-                )
+                if is_inso_list_url(frame.url)
             ]
             if len(matches) != 1 or matches[0] is not self._page:
                 raise InsoDuplicateHistoryError(

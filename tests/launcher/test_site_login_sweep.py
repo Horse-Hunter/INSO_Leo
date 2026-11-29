@@ -164,6 +164,12 @@ def _step(key: str, run) -> SiteSignInStep:
         ("CREDENTIALS_UNAVAILABLE", SiteLoginOutcome.NO_CREDENTIAL),
         ("CREDENTIAL_NOT_CONFIGURED", SiteLoginOutcome.NO_CREDENTIAL),
         ("AUTHENTICATION_REQUIRED", SiteLoginOutcome.NO_CREDENTIAL),
+        # A login that was submitted and then could not be *proven* is not a
+        # missing credential. Showing 缺少登录凭据 here sent the Owner to the
+        # vault while the ERP was serving a login page the guard did not
+        # recognise (measured 2026-11-26).
+        ("AUTHENTICATED_SHELL_UNAVAILABLE", SiteLoginOutcome.UNAVAILABLE),
+        ("SESSION_IDENTITY_UNVERIFIED", SiteLoginOutcome.UNAVAILABLE),
         ("RESULT_CHANGED", SiteLoginOutcome.UNAVAILABLE),
         ("LOGIN_NOT_CONFIRMED", SiteLoginOutcome.UNAVAILABLE),
     ],
@@ -290,6 +296,20 @@ def test_the_erp_reports_a_dead_session_the_same_way_as_any_other_site() -> None
     (result,) = sweep.run([_step("inso", dead)])
 
     assert result.outcome is SiteLoginOutcome.NO_CREDENTIAL
+    assert result.detail
+
+
+def test_a_submitted_login_that_could_not_be_proven_is_not_a_missing_credential() -> None:
+    """The vault had a credential and used it; the failure was the page, not the login."""
+
+    def unproven(_tab):
+        raise InsoAuthenticationError("AUTHENTICATED_SHELL_UNAVAILABLE")
+
+    sweep, _pages = _sweep()
+    (result,) = sweep.run([_step("inso", unproven)])
+
+    assert result.outcome is SiteLoginOutcome.UNAVAILABLE
+    assert result.outcome is not SiteLoginOutcome.NO_CREDENTIAL
     assert result.detail
 
 

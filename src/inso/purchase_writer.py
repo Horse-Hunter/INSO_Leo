@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any, ClassVar, Protocol
 from urllib.parse import urlsplit
 
-from .session import OperationPage, SecurityViolation
+from .session import OperationPage, SecurityViolation, is_inso_login_url
 from .write_safety import (
     ControlCandidate,
     ControlSemantics,
@@ -1371,7 +1371,7 @@ def _is_verified_inso_url(url: str) -> bool:
         _require_inso_origin(url)
     except SecurityViolation:
         return False
-    return not urlsplit(url).path.casefold().endswith("/login.aspx")
+    return not is_inso_login_url(url)
 
 
 def _require_paste_entry_url(url: str) -> None:

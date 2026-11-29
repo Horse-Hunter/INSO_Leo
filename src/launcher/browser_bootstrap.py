@@ -17,6 +17,7 @@ from urllib.request import urlopen
 
 from src.core.app_paths import resolve_app_path
 from src.research.cdp_pages import (
+    connect_cdp,
     PageResourceAdmission,
     PageTargetCleanupError,
     new_background_page,
@@ -316,6 +317,7 @@ def wait_for_cdp_ready(
     wait: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     timeout_seconds: float = _CDP_READY_TIMEOUT_SECONDS,
+    no_defaults: bool = False,
 ) -> tuple[object, object]:
     """Wait for stable DevTools JSON and prove Playwright can attach.
 
@@ -340,8 +342,9 @@ def wait_for_cdp_ready(
             playwright = None
             try:
                 playwright = _start_playwright(playwright_factory)
-                browser = playwright.chromium.connect_over_cdp(
-                    cdp_url,
+                browser = connect_cdp(
+                    playwright.chromium, cdp_url,
+                    **({"no_defaults": True} if no_defaults else {}),
                     timeout=max(1, int(min(
                         _CDP_ATTACH_ATTEMPT_TIMEOUT_SECONDS, deadline - monotonic()
                     ) * 1000)),
@@ -395,6 +398,7 @@ def acquire_cdp_browser(
     launch: Callable[[Path, Path, int], object] = _launch,
     wait: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
+    no_defaults: bool = False,
 ) -> BrowserHandle:
     """Attach to verified CDP or launch only the explicitly configured browser."""
 
@@ -407,9 +411,10 @@ def acquire_cdp_browser(
             version_reader=version_reader,
             wait=wait,
             monotonic=monotonic,
+            no_defaults=no_defaults,
         )
         raw_attach = config.get("browser_bootstrap")
-        if isinstance(raw_attach, Mapping) and raw_attach.get("persistent_session") is True:
+        if not no_defaults and isinstance(raw_attach, Mapping) and raw_attach.get("persistent_session") is True:
             profile_attach = resolve_app_path(str(raw_attach["profile_dir"]), root=app_root)
             _snapshot_session_cookies(browser, profile_attach)
         return BrowserHandle(owned=False, playwright=playwright, browser=browser)

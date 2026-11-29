@@ -71,7 +71,7 @@ from .bom_ai import (
     BomAiCredentialedClient,
     CdpBomAiAuthenticatedBrowser,
 )
-from .cdp_pages import shared_playwright_factory
+from .cdp_pages import connect_cdp, shared_playwright_factory
 from .credentials import (
     RESEARCH_CREDENTIAL_SITE_IDS,
     CoreResearchCredentials,
@@ -725,8 +725,10 @@ class ResearchMarketSession:
             raise RuntimeError("MARKET_SESSION_ALREADY_OPEN")
         self._playwright = sync_playwright().start()
         try:
-            self._browser = self._playwright.chromium.connect_over_cdp(
-                self._config.cdp.cdp_url, timeout=self._config.browser.timeout_ms)
+            self._browser = connect_cdp(
+                self._playwright.chromium, self._config.cdp.cdp_url,
+                timeout=self._config.browser.timeout_ms,
+            )
             bind_page_admission(self._browser, self._admission)
             if not self._browser.is_connected() or len(self._browser.contexts) != 1:
                 raise RuntimeError("MARKET_CDP_CONTEXT_INVALID")

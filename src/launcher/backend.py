@@ -3793,8 +3793,15 @@ class ProductionBackend(GuiBackend):
         fault = V12Fault(FaultScope.GLOBAL_STOP, reason)
         if site == "INSO" and any(token in lower for token in (
                 "需要人工验证", "验证码", "manual_verification", "credential_rejected",
-                "session_identity_unverified", "没有可用的登录凭据", "captcha", "otp",
-                "security_event", "credential", "verification", "interactive", "verified_session", "login_rejected")):
+                "session_identity_unverified", "session_stale", "没有可用的登录凭据",
+                "captcha", "otp",
+                "security_event", "credential", "verification", "interactive", "verified_session", "login_rejected",
+                # Measured 2026-11-26: the guard could not prove the page it had
+                # landed on because the ERP moved its login and list URLs. That
+                # is a session failure the Owner must hear about -- it used to
+                # fall outside every token here, so the program wrote one local
+                # log line and stayed "alive" for a day with nothing processed.
+                "authenticated_shell_unavailable", "login_page_unavailable")):
             self._site_manual_wait.add(site)
         with self._lock:
             self._manual_inquiries.add(inquiry_id)

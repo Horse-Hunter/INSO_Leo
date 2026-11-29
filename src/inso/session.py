@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol, Self
+from urllib.parse import urlsplit
 
 from src.core import (
     NativeProtocolTimeout,
@@ -15,6 +16,57 @@ from src.core import (
 )
 
 _LOG = logging.getLogger(__name__)
+
+#: Where the ERP serves its ordinary login document. Owner finding (2026-11-26):
+#: the ERP moved it from ``/login.aspx`` to ``/login``; ``/login.aspx?t=islogin``
+#: now answers ``302`` to ``/login?t=islogin``. Every "is this the login page"
+#: decision used to test the old suffix, so the guard read a real login form as
+#: "already authenticated", submitted nothing, and reported
+#: ``AUTHENTICATED_SHELL_UNAVAILABLE`` while a single click on the page's own
+#: 登录 button worked by hand. Both paths are accepted so the ERP's own
+#: transition cannot break the check again; the trailing slash is tolerated.
+INSO_LOGIN_PATHS = ("/login", "/login.aspx")
+
+#: The one login entry the guard navigates to, matching what the ERP redirects to.
+INSO_LOGIN_URL = "https://yingsuo.alperp.cn/login?t=islogin"
+
+
+def is_inso_login_url(url: str) -> bool:
+    """True when *url* is one of the ERP's ordinary login documents."""
+
+    return _path_ends_with_any(url, INSO_LOGIN_PATHS)
+
+
+#: The ERP's business-inquiry list as the authenticated shell frames it. Owner
+#: finding (2026-11-26): the ERP replaced the page with ``/YeWuXJ/List``; the
+#: old ``/innerenquiry/yewuxj/list.aspx`` now answers ``302`` to it. The guard
+#: used to accept only the old path, so a menu click produced the real list
+#: frame and was still judged "not the list", which is what made every login
+#: look like a failure. All known paths are accepted; entry still goes through
+#: the home menu (direct navigation lacks the native purchase dialogs).
+INSO_LIST_PATHS = ("/yewuxj/list", "/innerenquiry/yewuxj/list.aspx")
+
+
+def is_inso_list_url(url: str) -> bool:
+    """True when *url* is the ERP's business-inquiry list document."""
+
+    return _path_ends_with_any(url, INSO_LIST_PATHS)
+
+
+def _path_ends_with_any(url: str, suffixes: tuple[str, ...]) -> bool:
+    """Compare only the path, case-insensitively, tolerating a trailing slash.
+
+    Suffix (not equality) matches the rule these checks have always used, so a
+    legacy ERP path that embeds the same document under ``/skins/etaoerp/``
+    keeps verifying exactly as it did before.
+    """
+
+    try:
+        path = urlsplit(url).path.casefold().rstrip("/")
+    except Exception:  # noqa: BLE001 - unparseable identity proves nothing
+        return False
+    return any(path.endswith(suffix) for suffix in suffixes)
+
 
 
 class SecurityViolation(RuntimeError):
@@ -254,6 +306,9 @@ class InsoSessionLease:
 
 
 __all__ = [
+    "INSO_LIST_PATHS",
+    "INSO_LOGIN_PATHS",
+    "INSO_LOGIN_URL",
     "BrowserIdentity",
     "BrowserOwnership",
     "ContextIdentity",
@@ -263,4 +318,6 @@ __all__ = [
     "OperationPage",
     "PageIdentity",
     "SecurityViolation",
+    "is_inso_list_url",
+    "is_inso_login_url",
 ]
