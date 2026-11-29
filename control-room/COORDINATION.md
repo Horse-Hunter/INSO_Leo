@@ -1,3 +1,9 @@
+# RFQ-026 · V1.7 临时文件治理（2026-11-29）
+
+状态：REVIEW_REQUIRED。装机程序仍在运行。执行分支已发布候选源码，完整回归唯一失败在装机基线复现（Windows DPAPI）。[交付报告](RFQ-026/FINAL_REPORT.md) · [执行记录](RFQ-026/EXECUTION_LOG.md)
+
+---
+
 # Executor 2026-11-25：25 小时静默停摆已修（页面失败不再停机 + 停机必发邮件）
 
 **状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / STOP_ALWAYS_MAILED`**
