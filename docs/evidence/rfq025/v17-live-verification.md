@@ -90,3 +90,33 @@ surface_cleared_after_order: True
 
 `#combox101_text` 的显示值可能是过期占位（实测读到 `Tab('\t')`），而 `pasteImport` 只读隐藏值，
 所以守卫只认隐藏 input，不读 `_text` —— 这与"不能把视觉文本当数据"是同一条规则。
+
+## 2026-11-26 — the ERP moved its login and list documents
+
+Measured live over CDP, read-only, `max_redirects=0`:
+
+| request | status | location |
+| --- | --- | --- |
+| `/login.aspx?t=islogin` | 302 | `/login?t=islogin` |
+| `/login?t=islogin` | 200 | — |
+| `/innerenquiry/yewuxj/list.aspx` | 302 | `/YeWuXJ/List` |
+| `/YeWuXJ/List` | 200 | — |
+| `/skins/etaoerp//InnerEnquiry/YeWuXJ/List.aspx` | 200 | — (still the real grid) |
+
+The frame the home menu opens is `/YeWuXJ/List?h=678&w=1536` and carries
+`#_id_dg`, `#DetailFieldValue` and `button#select_btns` — all drawn — with no
+`.winbox`. The login form carries `input#personname`, `input#password` and
+`button.sign-button.submit` (`onclick="login()"`), and its body text contains no
+验证码 wording.
+
+Production guard, same live session:
+
+- before the fix: five attempts, `[log-in] submitted=False`,
+  `[prove] proven=False`, `AUTHENTICATED_SHELL_UNAVAILABLE`;
+- after: one attempt, `[log-in] submitted=True`, `[prove] proven=True`,
+  `OUTCOME: RESTORED`.
+
+Both documents now resolve through `src.inso.session.is_inso_login_url` /
+`is_inso_list_url`, so the guard, the purchase writer, the read-only phase and
+the duplicate-history adapter cannot disagree about them again.
+

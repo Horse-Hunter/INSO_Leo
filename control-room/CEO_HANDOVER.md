@@ -1,3 +1,11 @@
+# INSO LEO · RFQ-026 生产交接（2026-11-30）
+
+当前状态 `TEMP_HYGIENE_REVIEW_PASS / INSTALL_BLOCKED / PRODUCTION_NOT_VERIFIED`。CEO 审核结论为 `PASS_WITH_BASELINE_EXCEPTION`，以 Owner 转发的最终安装指令为记录来源。装机 EXE 仍匹配 RFQ-025 r3，实时业务状态为 UNKNOWN。候选 2,876 项清单核验通过。
+
+接续执行需在正常 Windows 生产用户会话中先完成合成数据的 DPAPI CurrentUser 往返，并核实调度器及在途业务状态。随后按原安装流程检查备份、就地换版与启动，并观察至少两个调度周期。保留 runtime Junction、Chrome 9222、生产配置和台账、业务保护与网络采样记录。版本晋升由 Owner 另行决定。下文旧 PID 和运行状态属于历史记录。[审核记录](RFQ-026/REVIEW.md) · [执行记录](RFQ-026/EXECUTION_LOG.md) · [最终报告](RFQ-026/FINAL_REPORT.md)
+
+---
+
 # INSO LEO — 新 CEO 接管入口（2026-11-23 下午，V1.7 运行中；浏览器受阻会通知）
 
 **当前权威结论：`V1_7_INSTALLED / PRODUCTION_RUNNING / STOP_ALWAYS_MAILED`。**

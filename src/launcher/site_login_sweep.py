@@ -91,8 +91,6 @@ _NO_CREDENTIAL_CODES = frozenset(
         "CREDENTIAL_NOT_CONFIGURED",
         "LOGIN_REQUIRED",
         "AUTHENTICATION_REQUIRED",
-        "AUTHENTICATED_SHELL_UNAVAILABLE",
-        "SESSION_IDENTITY_UNVERIFIED",
         "SECURITY_EVENT",
     }
 )
@@ -115,6 +113,13 @@ _DETAILS: dict[str, str] = {
     "LOGIN_OPTION_UNCONFIRMED": "登录前的选项（免登录／记住密码）未能勾选",
     "LOGIN_SUBMIT_FAILED": "登录按钮未能按下",
     "LOGIN_NOT_CONFIRMED": "已提交，但站点没有确认登录",
+    # A login that was submitted and then could not be *proven* is not a missing
+    # credential: the vault held one and it was used. Reporting it as
+    # 缺少登录凭据 sent the Owner to the credential store while the real cause
+    # was the page the ERP served (measured 2026-11-26: the login document moved
+    # from ``/login.aspx`` to ``/login``, so the guard submitted nothing at all).
+    "AUTHENTICATED_SHELL_UNAVAILABLE": "登录已提交，但登录后的页面无法确认为业务页面",
+    "SESSION_IDENTITY_UNVERIFIED": "登录后无法确认当前页面属于本人的会话",
     "RESULT_CHANGED": "站点登录页结构已变化",
     "SESSION_STALE": "站点会话已失效",
     "LOGIN_PAGE_UNAVAILABLE": "登录页面未正常加载，请检查网络后重试",
@@ -167,7 +172,10 @@ def outcome_for(reason_code: str) -> SiteLoginOutcome:
         return SiteLoginOutcome.NEEDS_HUMAN
     if "REJECTED" in code:
         return SiteLoginOutcome.REJECTED
-    if "CREDENTIAL" in code or "AUTHENTIC" in code:
+    # ``"AUTHENTIC"`` was too broad: it swept AUTHENTICATED_SHELL_UNAVAILABLE --
+    # a submitted login whose result page could not be proven -- into "no
+    # credential". Only an actual CREDENTIAL reason means the vault is empty.
+    if "CREDENTIAL" in code:
         return SiteLoginOutcome.NO_CREDENTIAL
     return SiteLoginOutcome.UNAVAILABLE
 

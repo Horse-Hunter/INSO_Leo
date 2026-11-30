@@ -43,3 +43,10 @@ def runtime_config_path(name: str, *, root: str | Path | None = None) -> Path:
 def resolve_app_path(path: str | Path, *, root: str | Path) -> Path:
     candidate = Path(path)
     return candidate if candidate.is_absolute() else Path(root) / candidate
+
+
+def playwright_artifacts_dir() -> Path:
+    """Keep CDP connection artifacts under the application's local runtime."""
+    directory = app_root() / "runtime" / "playwright-artifacts"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory

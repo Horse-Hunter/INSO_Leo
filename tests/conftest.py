@@ -100,6 +100,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     import tempfile
     from pathlib import Path
 
+    if not getattr(session.config, "_inso_temp_guard_ready", False):
+        raise pytest.UsageError("Load the checkout's root conftest.py to enable its temporary path guard.")
+
     factory = session.config._tmp_path_factory  # pytest's own factory
     try:
         base = Path(factory.getbasetemp())
@@ -108,6 +111,14 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             f"pytest cannot create its temporary tree: {exc}. RFQ-021: run the suite "
             "from a session that may write its own temp directory."
         ) from None
+    process_temp = base / "process-temp"
+    process_temp.mkdir(exist_ok=True)
+    settings = pytest.MonkeyPatch()
+    session.config.add_cleanup(settings.undo)
+    for variable in ("TMPDIR", "TEMP", "TMP"):
+        settings.setenv(variable, str(process_temp))
+    settings.setattr(tempfile, "tempdir", str(process_temp))
+
     probe = os.path.join(tempfile.mkdtemp(prefix="ledger-probe-", dir=str(base)), "probe.sqlite3")
     try:
         connection = sqlite3.connect(probe, timeout=5)

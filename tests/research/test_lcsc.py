@@ -494,7 +494,7 @@ class _CdpChromium:
     def __init__(self, browser: _CdpBrowser) -> None:
         self.browser = browser
 
-    def connect_over_cdp(self, _url: str, *, timeout: int) -> _CdpBrowser:
+    def connect_over_cdp(self, _url: str, *, timeout: int, artifacts_dir) -> _CdpBrowser:
         assert timeout > 0
         return self.browser
 

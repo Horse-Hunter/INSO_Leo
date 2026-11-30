@@ -46,6 +46,7 @@ from src.core import (
 _log = logging.getLogger("inso.inso_session")
 
 from src.inso.session import (
+    INSO_LOGIN_URL,
     BrowserIdentity,
     BrowserOwnership,
     ContextIdentity,
@@ -53,19 +54,26 @@ from src.inso.session import (
     InsoSessionLease,
     PageIdentity,
     SecurityViolation,
+    is_inso_list_url,
+    is_inso_login_url,
 )
 from src.research.cdp_pages import (
+    connect_cdp,
     PageTargetCleanupError,
     new_background_page,
     page_owner,
 )
 from src.research.site_login import REJECTED_PASSWORD_TEXT, visible_text_contains
 
-_INSO_ORIGIN = "https://yingsuo.alperp.cn"
 _INSO_HOSTNAME = "yingsuo.alperp.cn"
-_LIST_PATH = "/innerenquiry/yewuxj/list.aspx"
-_LOGIN_PATH = "/login.aspx"
-_LOGIN_URL = f"{_INSO_ORIGIN}{_LOGIN_PATH}?t=islogin"
+#: The login document and the list document are both owned by
+#: ``src.inso.session`` so the guard, the purchase writer and the read-only
+#: phase can never disagree about them. Measured 2026-11-26: ``/login.aspx`` now
+#: answers 302 to ``/login``, and the inquiry list is served at ``/YeWuXJ/List``
+#: while ``/innerenquiry/yewuxj/list.aspx`` answers 302 to it. Every check that
+#: still tested only the old suffixes read a live login form as "already
+#: authenticated" and a real list frame as "not the list".
+_LOGIN_URL = INSO_LOGIN_URL
 
 #: Where the ERP sends a browser that no longer holds a session. Measured on the
 #: live site (2026-10-01): a navigation answers with the ERP's transit page
@@ -230,7 +238,7 @@ def _verified_shell_frame(page: Any, context: Any) -> Any | None:
         if (
             main_url.scheme != "https"
             or main_url.hostname != _INSO_HOSTNAME
-            or main_url.path.casefold().endswith(_LOGIN_PATH)
+            or is_inso_login_url(page.main_frame.url)
         ):
             return None
         frames = [
@@ -238,7 +246,7 @@ def _verified_shell_frame(page: Any, context: Any) -> Any | None:
             for frame in page.frames
             if (url := urlsplit(frame.url)).scheme == "https"
             and url.hostname == _INSO_HOSTNAME
-            and url.path.casefold().endswith(_LIST_PATH)
+            and is_inso_list_url(frame.url)
         ]
         if len(frames) != 1:
             return None
@@ -380,7 +388,7 @@ def _list_page_is_authenticated(page: Any) -> bool:
         return False
     if current.scheme != "https" or current.hostname != _INSO_HOSTNAME:
         return False
-    if current.path.casefold().endswith((_LOGIN_PATH, _CHECKING_PATH)):
+    if is_inso_login_url(page.main_frame.url) or current.path.casefold().endswith(_CHECKING_PATH):
         return False
     markers = _app_markers(page)
     if markers is None:
@@ -817,12 +825,9 @@ def _valid_login(login: Any | None) -> bool:
 
 def _is_login_page(page: Any) -> bool:
     try:
-        current = urlsplit(page.main_frame.url)
-        return (
-            current.scheme == "https"
-            and current.hostname == _INSO_HOSTNAME
-            and current.path.casefold().endswith(_LOGIN_PATH)
-        )
+        url = page.main_frame.url
+        current = urlsplit(url)
+        return current.scheme == "https" and current.hostname == _INSO_HOSTNAME and is_inso_login_url(url)
     except Exception:  # noqa: BLE001 - page identity reads fail closed
         return False
 
@@ -839,13 +844,14 @@ def _is_list_page(page: Any) -> bool:
     """True when the page's own document is (supposed to be) the inquiry list."""
 
     try:
-        current = urlsplit(page.main_frame.url)
+        url = page.main_frame.url
+        current = urlsplit(url)
     except Exception:  # noqa: BLE001 - an unreadable url proves nothing
         return False
     return (
         current.scheme == "https"
         and current.hostname == _INSO_HOSTNAME
-        and current.path.casefold().endswith(_LIST_PATH)
+        and is_inso_list_url(url)
     )
 
 
@@ -903,7 +909,7 @@ def attach_inso_research_session(
     opened_page = None
     try:
         if acquired_here:
-            browser = playwright.chromium.connect_over_cdp(endpoint)
+            browser = connect_cdp(playwright.chromium, endpoint)
         opened_page = (
             ensure_inso_authenticated(browser, login, fresh_page=fresh_page)
             if login is not None else None

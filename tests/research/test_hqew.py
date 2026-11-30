@@ -100,7 +100,7 @@ class FakeChromium:
     def __init__(self, browser: FakeCdpBrowser) -> None:
         self.browser = browser
 
-    def connect_over_cdp(self, url: str, *, timeout: int) -> FakeCdpBrowser:
+    def connect_over_cdp(self, url: str, *, timeout: int, artifacts_dir) -> FakeCdpBrowser:
         return self.browser
 
 

@@ -22,6 +22,7 @@ from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 from src.research.cdp_pages import (
+    connect_cdp,
     DocumentWriteBusy,
     DocumentWriteHeld,
     PageResourceAdmission,
@@ -965,7 +966,9 @@ def build_google_web_service(cdp_url="http://127.0.0.1:9222", *, provider=None, 
     def session(*, retire=False):
         # Final cleanup must never bootstrap Chrome through the business provider.
         with shared_playwright_factory(None if retire else shared, admission=page_admission)() as playwright:
-            browser = playwright.chromium.connect_over_cdp(cdp_url, timeout=10000)
+            browser = connect_cdp(
+                playwright.chromium, cdp_url, timeout=10000
+            )
             if not browser.is_connected() or len(browser.contexts) != 1:
                 raise V12Fault(FaultScope.GLOBAL_STOP, "CDP_SESSION_UNAVAILABLE")
             yield BrowserHandle(owned=False, browser=browser)

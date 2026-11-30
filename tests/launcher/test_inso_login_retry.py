@@ -3,6 +3,7 @@ import pytest
 from playwright.sync_api import Error as PageError
 from playwright.sync_api import TimeoutError as PageTimeout
 
+from src.inso.session import INSO_LOGIN_URL
 from src.launcher.inso_session import InsoSessionGuard, InsoSessionOutcome
 from tests.launcher.test_inso_session import FakeContext, _guard, _Login, _LoginPage
 
@@ -15,7 +16,9 @@ def test_transient_login_navigation_reuses_page_and_only_leases_after_success():
     def goto(*args, **kwargs):
         calls.append(1)
         if len(calls) < 3:
-            page.main_frame.url = 'https://yingsuo.alperp.cn/login.aspx?t=islogin'
+            # A navigation that times out still leaves the browser sitting on the
+            # login document -- the URL the guard asked for, not the one it left.
+            page.main_frame.url = INSO_LOGIN_URL
             page.url = page.main_frame.url  # Playwright exposes the partial landing as page.url too.
             raise PageTimeout('synthetic navigation timeout')
         return original(*args, **kwargs)

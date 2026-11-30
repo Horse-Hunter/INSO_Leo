@@ -185,7 +185,7 @@ class FakeChromium:
         self.browser = browser
         self.connect_calls: list[tuple[str, int]] = []
 
-    def connect_over_cdp(self, url: str, *, timeout: int) -> FakeCdpBrowser:
+    def connect_over_cdp(self, url: str, *, timeout: int, artifacts_dir) -> FakeCdpBrowser:
         self.connect_calls.append((url, timeout))
         return self.browser
 

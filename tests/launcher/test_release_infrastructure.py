@@ -930,8 +930,9 @@ def test_loading_existing_pages_gets_one_useful_attach_window():
     started = []
     timeouts = []
 
-    def connect(_url, *, timeout):
+    def connect(_url, *, timeout, artifacts_dir):
         timeouts.append(timeout)
+        assert artifacts_dir.is_dir()
         assert timeout >= 4000, "existing Sheets pages may need more than three seconds"
         clock.wait(4)
         return _FakeBrowser()
@@ -951,7 +952,7 @@ def test_live_endpoint_initialization_timeout_is_specific_and_detaches_only():
     clock = _Clock()
     started = []
 
-    def connect(_url, *, timeout):
+    def connect(_url, *, timeout, artifacts_dir):
         clock.wait(timeout / 1000)
         raise TimeoutError("unresponsive existing page; must not expose page text")
 
@@ -995,8 +996,10 @@ def test_frozen_cdp_probe_only_detaches_and_never_starts_business(tmp_path, monk
     assert entry["_cdp_self_check"]() == 0
     assert calls == ["attach", "disconnect"]
     report = json.loads((directory / "logs/v13-cdp-self-check.json").read_text())
-    assert report == {"connected": True, "business_started": False,
-        "unique_context": True, "page_count": 2}
+    assert report["connected"] and report["unique_context"]
+    assert not report["business_started"] and report["page_count"] == 2
+    assert report["artifact_path"] == str(directory / "playwright-artifacts")
+    assert report["artifacts_before"] == report["artifacts_connected"] == report["artifacts_after"]
 
 
 def test_frozen_cdp_probe_without_endpoint_never_launches_browser(tmp_path, monkeypatch):
