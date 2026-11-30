@@ -1,8 +1,24 @@
 # INSO LEO · RFQ-026 生产交接（2026-11-30）
 
-当前状态 `TEMP_HYGIENE_REVIEW_PASS / INSTALL_BLOCKED / PRODUCTION_NOT_VERIFIED`。CEO 审核结论为 `PASS_WITH_BASELINE_EXCEPTION`，以 Owner 转发的最终安装指令为记录来源。装机 EXE 仍匹配 RFQ-025 r3，实时业务状态为 UNKNOWN。候选 2,876 项清单核验通过。
+**当前权威结论：`TEMP_HYGIENE_REVIEW_PASS / V1_7_INSTALLED / PRODUCTION_RUNNING`。**
+CEO 审核结论为 `PASS_WITH_BASELINE_EXCEPTION`；DPAPI 基线例外已由生产用户 `LEO229\Leo` 用合成数据实测消除（`DPAPI_CURRENTUSER_ROUNDTRIP = PASS`），非代码缺陷。
+临时文件治理包已就地装入 V1.7，完整生产模式运行中，inquiry / quotation / tp 连续三个周期无错误。版本晋升仍由 Owner 单独决定。
 
-接续执行需在正常 Windows 生产用户会话中先完成合成数据的 DPAPI CurrentUser 往返，并核实调度器及在途业务状态。随后按原安装流程检查备份、就地换版与启动，并观察至少两个调度周期。保留 runtime Junction、Chrome 9222、生产配置和台账、业务保护与网络采样记录。版本晋升由 Owner 另行决定。下文旧 PID 和运行状态属于历史记录。[审核记录](RFQ-026/REVIEW.md) · [执行记录](RFQ-026/EXECUTION_LOG.md) · [最终报告](RFQ-026/FINAL_REPORT.md)
+| 项 | 值 |
+|---|---|
+| 正在运行 | `dist\INSO_V1.7\INSO_V1.7.exe`，PID **3176**（GUI）+ **8056**（watcher），起于 2026-11-30 17:41:57 |
+| 已安装 EXE | SHA256 `0e8dcfe2d5553c09e0f1618aaa082bdd5e94c9f6efab29a4b77ba0a19c56f943`（8,520,232 B，2,876 文件） |
+| 被替换的旧 EXE | `08db1011…5eed`（RFQ-025 r3） |
+| 回退（同目录） | `INSO_V1.7.exe.prev-20261130T093843Z` + `_internal.prev-20261130T093843Z` |
+| 回退（整目录） | `dist\release-backups\RFQ-026-pre-switch-20261130T093612Z`（程序快照 + 台账副本 + `DB_VERIFY_RESULT = PASS`） |
+| 未改动 | runtime Junction → `dist\INSO_V1.4\runtime`；`production.json`、`research.json`、台账 `0ae44808…20f0f`、Chrome profile；`main` = `d954e0a5`（V1.6）、`release/previous` 保持原样 |
+
+**需要 Owner 处置的两件事（均不阻断运行，且不得由程序自动处理）：**
+
+1. `inq_f39d38e9…`（`SAVED`，回执 `rec_0faef90f…`）有一笔 11-18 遗留通知指令，本轮启动重试得到 `NOTIFICATION_UNKNOWN`（信封已发出、结果不可确认），已按规则记终态、**未重试**并挂活动告警 `alt_19aa64f2…`。请确认该通知是否需人工补发。
+2. SHAHAB/115（`inq_99275e8e…`）继续按旧询价隔离，**不得重放、不得改回"未发"、不得清除**。本轮仅在数据库门禁中沿用既有具名豁免，未触碰该行。
+
+现场事实：接管时生产已随 11-30 10:37 关机停机约 16.9 小时（非崩溃）；本轮无需 CDP，Chrome 未启动、9222 无监听；用户 Temp 内 `playwright-artifacts-*` 三轮后仍为 18 目录 / 10 文件 / 5,000,096 B，新增 0。详见[审核记录](RFQ-026/REVIEW.md) · [执行记录](RFQ-026/EXECUTION_LOG.md) · [最终报告](RFQ-026/FINAL_REPORT.md)
 
 ---
 
