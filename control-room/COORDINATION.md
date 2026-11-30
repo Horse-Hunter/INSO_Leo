@@ -1,3 +1,9 @@
+# RFQ-026 · V1.7 临时文件治理（2026-11-30）
+
+当前状态 `TEMP_HYGIENE_REVIEW_PASS / INSTALL_BLOCKED / PRODUCTION_NOT_VERIFIED`。Owner 已转发 CEO 的 `PASS_WITH_BASELINE_EXCEPTION` 并授权就地安装。候选清单 2,876 项全部匹配。装机 EXE 仍为 RFQ-025 r3。当前执行环境无法进入生产 Windows 用户上下文完成 DPAPI 测试，也无法核实生产进程和在途状态。安装及生产观察待续。[审核记录](RFQ-026/REVIEW.md) · [执行记录](RFQ-026/EXECUTION_LOG.md) · [最终报告](RFQ-026/FINAL_REPORT.md)
+
+---
+
 # RFQ-026 · V1.7 临时文件治理（2026-11-29）
 
 状态：REVIEW_REQUIRED。装机程序仍在运行。执行分支已发布候选源码，完整回归唯一失败在装机基线复现（Windows DPAPI）。[交付报告](RFQ-026/FINAL_REPORT.md) · [执行记录](RFQ-026/EXECUTION_LOG.md)

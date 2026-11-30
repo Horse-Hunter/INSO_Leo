@@ -39,3 +39,9 @@
 诊断期间没有启动第二个业务调度器，没有创建浏览器、开启新页面、触发登录、采购、报价、邮件或云端写入。只读连接中没有业务下载，所以真实连接测得的临时载荷为 0 字节。非空临时产物回收由自动化测试验证。保持真实业务验收为未执行，交由 CEO 后续按发布授权决定。
 
 [发布清单](../../docs/evidence/rfq026/INSO_V1.7-artifact-manifest.sha256)
+
+## 5. 最终安装接管（2026-11-30）
+
+- 已收到 Owner 转发的最终指令，CEO 审核为 `PASS_WITH_BASELINE_EXCEPTION`。远端 develop 是证据提交祖先且相差两提交。现场 EXE 重算哈希仍为 RFQ-025 r3 的 `08db1011715ec313bb81d9259988e37e5c7d86f41953f6af77c9053c96fc5eed`。装机 runtime 仍为指向 V1.4 runtime 的 Junction。候选与装机源码线的程序差异核对限于临时产物治理及诊断入口。
+- 使用仓库现有验证脚本重算全部 2,876 个候选文件。缺失、不符、多余均为 0，`VERIFY_RESULT = PASS`。清单自身 SHA256 为 `cbd4f53a0510d3997ed778941f2d2f8f9650a31315baafb9ca6d5de9e45fa9e5`。
+- 当前命令身份为 `CodexSandboxOffline`。该身份下用合成数据测试 DPAPI CurrentUser 加密抛出 CryptographicException。生产用户的状态为 UNKNOWN。进程查询权限不足，Windows 桌面连接也不可用。无法核实生产进程、在途状态及保证下一次启动使用正确用户。未执行停机、生产数据备份、替换或重启。保留数据库和业务保护、Chrome 及网络采样记录。

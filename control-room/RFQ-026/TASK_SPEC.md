@@ -9,3 +9,7 @@
 - 允许向执行分支推送脱敏源码、记录与哈希。装机程序、业务数据及发布分支在本任务范围外。
 
 [执行记录](EXECUTION_LOG.md) · [交付报告](FINAL_REPORT.md)
+
+## Owner 最终安装授权（2026-11-30）
+
+Owner 转发 CEO 最终指令，批准复用已封包的候选并将审核成果通过 PR 合入 develop。先核实装机版本、生产用户的 DPAPI CurrentUser 合成数据往返，以及调度器和在途状态。按现有流程正常停机、备份程序与生产数据库、校验并就地替换、核对安装哈希，使用原生产用户完整启动并观察至少两个正常周期。观察 inquiry、quotation、tp、临时产物路径及回收、用户 Temp、Sheets API、邮件和业务保护。保留 Junction、配置、台账、Chrome 9222、UNKNOWN / SENT / hold 及独立网络采样记录。main 和 release/previous 维持原指针。现状为预检受限，尚未开始停机或替换。
