@@ -113,6 +113,11 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
         "本轮 INSO 操作未成功，程序等待下一轮。",
         "若需要验证码请先完成登录；程序不会自动重复提交。",
     ),
+    "INSO_INQUIRY_QUERY_WAITING_RECOVERY": (
+        "询价采购受阻 · ERP 查询重试耗尽",
+        "采购前的 ERP 查询多次失败，待处理订单仍在队列中。",
+        "先检查原 Chrome 的 ERP 页面及查询结果。采购会自动重试，请先核对 ERP 记录再处理订单。",
+    ),
     "INSO_OPERATION_NOT_CLOSED": (
         "INSO 页面无法核验（不是登录问题）",
         ("程序在核对正在使用的 INSO 标签页身份时失败：该页面可能已被关闭或重建、CDP 会话中途断开，"

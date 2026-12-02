@@ -2072,7 +2072,10 @@ class ProductionBackend(GuiBackend):
                     # and other modules alive even after hours of read failures.
                     # No permanent pause or source-wide outage claim is proved.
                     retry = None
-                    self._defer_website_poll(exc, runtime.poll_interval, notify=False, recoverable_read=True)
+                    self._defer_website_poll(
+                        exc, runtime.poll_interval, notify=False, recoverable_read=True,
+                        inquiry_query_exhausted=recoverable_inso and module == "inquiry",
+                    )
                 elif site != "Browser/CDP" and monotonic()-since >= 10800:
                     paused, retry, reason = True, None, f"{site}连续三小时未恢复，请人工处理"
                 elif not self._defer_website_poll(exc, timedelta(seconds=retry)):
@@ -3333,7 +3336,8 @@ class ProductionBackend(GuiBackend):
             return False
         return True
 
-    def _defer_website_poll(self, exc, interval, *, notify=True, recoverable_read=False):
+    def _defer_website_poll(self, exc, interval, *, notify=True, recoverable_read=False,
+                            inquiry_query_exhausted=False):
         site = _website_failure(exc)
         if site is None:
             return False
@@ -3387,6 +3391,8 @@ class ProductionBackend(GuiBackend):
             # The sheet is reachable; the program's own page channel is not. Say
             # so, instead of reporting a Google outage the Owner can disprove.
             reason = "GOOGLE_PAGE_UNRESPONSIVE"
+        if inquiry_query_exhausted:
+            reason = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
         log.warning("Website recovery deferred", extra={
             "runtime_reason": reason, "runtime_cause": type(exc).__name__,
             "runtime_stage": _failure_stage_label(exc) or "",
@@ -3395,7 +3401,21 @@ class ProductionBackend(GuiBackend):
         # Owner must be able to read in the GUI. After the TLS fix this is the
         # most common fault path, so silence here would be a hole, not a feature:
         # record it locally, never mail it, never alert an order, keep the run.
-        if recoverable_read or not notify:
+        if inquiry_query_exhausted:
+            diagnostic = self._record_fault_diagnostic(
+                reason, site=site, stage="采购前 ERP 查询",
+                cause_class=self._fault_cause_label(exc),
+                escalation="本轮已推迟。持续 45 分钟仍未恢复时，按既有规则通知负责人。",
+                external_effect="本次查询未完成，未新增外部写入意图",
+                impact="受阻订单仍在采购队列；报价与 TP 保持各自调度。",
+                next_retry_at=utc_now() + interval, deferred=True,
+            )
+            if self._v13_ledger_ready:
+                self._notify_runtime_fault(
+                    f"{self._run_id or 'run'}:{site}:{since}", reason,
+                    at=utc_now(), diagnostic=diagnostic,
+                )
+        elif recoverable_read or not notify:
             self._record_fault_diagnostic(reason, site=site,
                 stage=_failure_stage_label(exc),
                 cause_class=self._fault_cause_label(exc),
@@ -4272,7 +4292,7 @@ class ProductionBackend(GuiBackend):
                     "action": ("请关闭该 Chrome 的窗口（不必强杀进程，程序会自行重连），"
                                "不要更换浏览器配置或另开 Chrome；恢复后本轮会继续，不要重发采购。"),
                     "uncertainty": "浏览器通道本轮不可用；不能据此判断Google整体不可用，也未据此判定任何订单写入结果。"}
-            else:
+            elif reason != "INSO_INQUIRY_QUERY_WAITING_RECOVERY":
                 # Only a previously bound active task can establish affected business.
                 # Read failures are not evidence that Google as a whole is unavailable.
                 # RFQ-021-R4: the incident record itself is program-wide, but its
@@ -4292,20 +4312,21 @@ class ProductionBackend(GuiBackend):
                             "current_business": True, "verified": True, "uncertainty": "当前订单来源已在本轮核实；无法据此判断Google整站可用性",
                             "action": "请检查原程序的读取/授权提示，并核对受保护订单；不要重发采购。"}
                         break
-                if proof is None and site == "INSO":
-                    # An ERP outage blocks quotation as well as purchasing, and it is
-                    # news even when no purchase order happens to be waiting: on
-                    # 2026-11-25 the ERP page kept failing with nothing pending and
-                    # the Owner heard nothing at all.
-                    proof = {"incident_key": incident_key,
-                        "category": "resource_stop", "module": site, "business_module": "inquiry",
-                        "reason_code": "PROGRAM_OPERATION_BLOCKED",
-                        "original_event": incident_key,
-                        "blocked_since": blocked_since.isoformat(),
-                        "current_business": True, "verified": True,
-                        "action": ("请确认程序使用的 Chrome 能正常打开 ERP 页面并保持登录；"
-                                   "程序会自动重试，恢复后本轮继续，不要重发采购。"),
-                        "uncertainty": "ERP 页面/会话本轮不可用；不能据此判断任何订单写入成功或失败。"}
+            if proof is None and site == "INSO":
+                # Keep the established program-level incident when there is no
+                # verified per-order evidence, or the blocked action is a read.
+                proof = {"incident_key": incident_key,
+                    "category": "resource_stop", "module": site, "business_module": "inquiry",
+                    "reason_code": "PROGRAM_OPERATION_BLOCKED",
+                    "original_event": incident_key,
+                    "blocked_since": blocked_since.isoformat(),
+                    "current_business": True, "verified": True,
+                    "action": ("请确认程序使用的 Chrome 能正常打开 ERP 页面并保持登录；"
+                               "程序会自动重试，恢复后本轮继续，不要重发采购。"),
+                    "uncertainty": (
+                        "采购前 ERP 查询重试耗尽，具体出错环节待核对；查询失败未触发提交。"
+                        if reason == "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+                        else "ERP 页面/会话本轮不可用；不能据此判断任何订单写入成功或失败。")}
             if proof is not None:
                 # Browser/CDP is a wait-only site: it is excluded from the
                 # three-hour escalation on purpose, so without this line it could
