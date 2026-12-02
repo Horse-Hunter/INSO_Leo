@@ -4,18 +4,20 @@
 
 ## 1. ERP 查重失败的真实根因
 
-不是登录、不是超时、不是网络，而是 **ERP 于 2026-12-02 改版，查重页面契约同时变了四处**：
+不是登录、不是超时、不是网络，而是 **ERP 于 2026-12-02 迁移了查重所依赖的接口与页面结构**（已用旧/新适配器 + 人工原生操作三方对照，见执行记录 §6）：
 
-| # | 旧契约（适配器假设） | 现网实际（已复现） |
+| # | 旧契约（适配器假设） | 现网实际（实测） |
 |---|---|---|
 | 1 | 列表查询 `/services/innerenquiry/yewuxj.ashx?action=List_Detail` | `/api/innerenquiry/yewuxj/actions?action=List_Detail` |
-| 2 | 采购历史 `/services/stock/select.ashx?action=Stock_VenQuote` | `/api/stock/support/selection?action=Stock_VenQuote`，并新增同页 `action_GetCount` 计数请求 |
-| 3 | `#DetailFieldValue_layout` 是查询模型 | 模型改为隐藏的 `#DetailFieldValue`；显示框只是副本，`search()` 单向复制 |
-| 4 | 页签用搜索框型号发 `para` | 列表未过滤时，页签改用**列表首行**型号发 `para` |
+| 2 | 采购历史 `/services/stock/select.ashx?action=Stock_VenQuote` | `/api/stock/support/selection?action=Stock_VenQuote`（同页另有 `action_GetCount` 计数请求） |
+| 3 | 页面只有一个型号输入框 | 顶部 `#DetailFieldValue` 才是搜索模型；下方 `#DetailFieldValue_layout` 是下方面板副本 |
+| 4 | — | 旧接口已 **404**；旧页面路径 `/skins/etaoerp/…` 仍 200，但为无采购页签的降级变体 |
 
-适配器仍在 `fill` 显示框 → 隐藏模型为空 → 列表未过滤 → 页签请求 `para=AMPLA1004S-R22MT`（首行）≠ 目标 `SRP4020FA-2R0M` → `expect_response` 等不到匹配响应 → 4 次重试耗尽 → `INSO_QUERY_RETRIES_EXHAUSTED`。
+**直接失败原因**：旧适配器等待已退役的 `/services/stock/select.ashx`，而 ERP 在 `/api/stock/support/selection` 返回 200；`expect_response` 59.9 秒超时，4 次重试耗尽后抛 `INSO_QUERY_RETRIES_EXHAUSTED`。
 
-只读复现证据：真实页面 `tab_b_id=4`、页签新建 `#tabs_b_panel_2/#_id_tabs_b_2`，但 60 秒内**没有任何** `select.ashx` 请求；ERP 页面身份 `CheckPageIdentity` 返回 200 OK，会话正常。修正后同一页面 0.4 秒返回 1 条 2024 年记录。装机日志只有汇总码，因为汇总码来自旧构建的重试循环。
+旧适配器填的是下方副本，顶部模型为空 → 上方列表未过滤；这是次要且真实的不兼容。它的 `para` 参数本身是正确的（页签读取下方副本），这一点由 §6 的现场请求记录修正了早前判断。
+
+只读复现证据：同一页面、同一型号下，旧适配器 59.9s 超时且旧路径 404；新适配器 0.4s 返回 1 行；人工键鼠操作得到同一行与同一分页总数。
 
 ## 2. 两笔采购单是否实际发送
 
@@ -64,4 +66,5 @@
   - SHA256 `60c238c68d4f277418f5ebe0f57d00b9dc59d5091f53a0aa035775496956da04`
   - 2872 个文件；清单 `.tmp/RFQ-027-INSO_V1.7-artifact-manifest-r2.sha256`（SHA256 `a26cac43…efee1`）；`VERIFY_RESULT = PASS`（缺失/不符/多余均为 0）；`--self-check` 通过。
 - 测试：4393 passed / 1 skipped；33 failed 全部为环境或既有问题（32 项在基线代码上同样失败，1 项为沙箱阻止 PowerShell 子进程），与本次改动无关。
+- 独立 A/B 对照（CEO 要求，只读）：旧适配器 59.9s 超时、旧路径 404；新适配器 149/150 分别 1 行/共 1 条、0 行/共 0 条；人工原生键鼠操作结果逐项一致；旧页面路径为降级变体、无独立采购页。本轮未改源码、未重建，候选哈希不变。详见执行记录 §6。
 - **未决**：两笔采购要真正发出，必须让修复后的代码进入生产。当前未获安装授权，未覆盖生产 EXE。授权后可安装本候选，第 149、150 行会在下一轮询价按原流程完成查重、采购、ERP 对账与 Sheets 回写；无需人工补单。

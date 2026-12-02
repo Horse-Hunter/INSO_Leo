@@ -35,6 +35,7 @@
   2. 采购历史由 `/services/stock/select.ashx?action=Stock_VenQuote` 改为 `/api/stock/support/selection?action=Stock_VenQuote`，并新增同页的 `action_GetCount` 计数请求；
   3. 型号输入模型改为隐藏的 `#DetailFieldValue`；`#DetailFieldValue_layout` 降级为显示副本，`search()` 只把隐藏值复制到显示框。适配器仍在 `fill` 显示框，隐藏模型为空 → 列表未过滤；
   4. 页签随后用列表首行型号发 `para`，永远不等于目标型号，`expect_response` 等不到匹配响应，4 次重试耗尽后抛汇总码。
+  （§6 现场 A/B 修正：未选中行时页签读取的是下方面板副本，`para` 其实正确；直接失败原因是旧接口 404，上述第 4 点仅在“已选中其他行”时成立。）
 - 只读复现：`PlaywrightProcurementHistoryPage` 在真实页面上 `tab_b_id=4`、页签新建 `#tabs_b_panel_2/#_id_tabs_b_2`，但 60s 内没有任何 `select.ashx` 请求；修正后同一页面 0.4s 返回 1 条 2024 年记录。ERP 页面身份 `CheckPageIdentity` 返回 200 OK，会话本身正常。
 - 业务判定（只读）：SHAHAB/149 `SRP4020FA-2R0M` 仅 2024-07-18 一条历史，168h 内无记录；SHAHAB/150 `T510X687K006AGA023` 无历史。两者 `CONFIRMED / repeated=false`。ERP 未出现两笔的采购单据，本地也无采购状态，确认**均未发送**。
 - **告警跨模块缺陷（CEO 指出，已复现于代码路径）**：报价成功走 `_site_recovered("INSO")`，会清掉 `_site_outages["INSO"]` 与 `_site_fault_since`，因而清除仍在持续的采购查询故障、重置 45 分钟计时并令待发通知 `EVENT_NOT_CURRENT`。已改为独立故障：`_inquiry_query_blocked_at` 专用时钟 + 独立 incident（`program-blocked:INSO:procurement-query`）+ `procurement_query` 证据位；只有查重查询自身成功（`_inquiry_query_recovered`）才撤销。重启后由持久 incident 的 `first_seen` 恢复该时钟。
@@ -50,5 +51,61 @@
 - 构建仅一次（源码冻结后）：`build/windows-release-stage-1.7/dist/INSO_V1.7/INSO_V1.7.exe`，`--self-check` 与 `scan_release_artifact` 通过；EXE SHA256 `60c238c68d4f277418f5ebe0f57d00b9dc59d5091f53a0aa035775496956da04`，2872 文件。
 - 清单 `.tmp/RFQ-027-INSO_V1.7-artifact-manifest-r2.sha256`，SHA256 `a26cac43ecc0258cacba3cc69c71614d575ca52af0143e04e048e27e310efee1`；`verify_release_candidate.ps1` 结果 `VERIFY_RESULT = PASS`（2872/2872，缺失、不符、多余均为 0）。
 - 11-29 装机 EXE 与 12-02 上午的 `769eec…` 候选均早于本次适配器修复，已被本候选取代；未重复构建淘汰候选，未覆盖生产 EXE。
+
+## 6. CEO 要求的独立 A/B 对照（2026-12-02 23:03–23:20，只读）
+
+条件：同一 `LEO229\Leo` 账号、同一生产 Chrome（PID 11364，9222）、同一原生业务询价文档（`/YeWuXJ/List`，即生产 iframe 加载的同一文档）、同一型号 `SRP4020FA-2R0M`。本轮未发采购、未改源码、未重建、未覆盖 EXE。请求摘要只保留路径与业务参数；页面身份头、Cookie、Token 均未记录。
+
+### 6.1 旧版适配器（独立检出 `7e3ddbc6`，不含修复）→ 复现失败
+
+| 项目 | 实测 |
+|---|---|
+| 落地页面 | `/YeWuXJ/List`，标题 `1.业务询价`，`#DetailField_FenLan=PartNo` |
+| 旧适配器填入的框 | 下方面板副本 `#DetailFieldValue_layout` = `SRP4020FA-2R0M` |
+| 顶部搜索模型 | `#DetailFieldValue` 仍为空（未被写入） |
+| 页签实际发出 | `POST /api/stock/support/selection?action=Stock_VenQuote&para=SRP4020FA-2R0M&pageindex=1&pagesize=10&DetailField=PartNo&BillPage=Stock_VenQuote` → **200**；另有同页 `action_GetCount=true` → 200 |
+| 旧适配器等不到 | `/services/stock/select.ashx?action=Stock_VenQuote&para=…`（该路径单独请求返回 **404**） |
+| 失败环节 | `expect_response` 等待已退役的旧路径，59.9s 超时；`tab_b_id=4` 正常 |
+| 结果 | `TimeoutError`；但页面已渲染 `共 1 条` 与目标行 |
+
+关键修正：旧版失败的直接原因是**接口路径迁移**；它的 `para` 参数其实正确（下方面板副本被页签读取）。顶部搜索模型为空只导致上方列表未过滤，是次要且真实的不兼容。
+
+### 6.2 新版适配器（`ead94f49`）→ 复现成功
+
+| 项目 | 149 `SRP4020FA-2R0M` | 150 `T510X687K006AGA023` |
+|---|---|---|
+| 发出请求 | 同上新路径，`para` 为目标型号 | 同上，`para` 为目标型号 |
+| 响应 | 200 | 200 |
+| 返回行数 | 1 | 0 |
+| 分页总数 | 共 1 条 | 共 0 条 |
+| 行摘要 | id 20007510 / BillID 13219317 / Qty 0 / 2024-07-18 17:54 / YIN | 无 |
+| 耗时 | 0.4s | 0.7s |
+
+### 6.3 人工原生页面操作（真实键鼠，无脚本注入）
+
+路径：在顶部 `#DetailFieldValue` 键入型号 → 点「查询」→ 点「采临时询价」页签 → 读网格与分页。
+
+| 型号 | 查询后主列表 | 页签请求 | 分页 | 可见行 | 与新版适配器 |
+|---|---|---|---|---|---|
+| SRP4020FA-2R0M | 0 行（该型号无询价单） | `para=SRP4020FA-2R0M` → 200 | 共 1 条 | 20007510 / 2024-07-18 17:54 / Qty 0 / YIN | 完全一致 |
+| T510X687K006AGA023 | 0 行 | `para=T510X687K006AGA023` → 200 | 共 0 条 | 无 | 完全一致 |
+
+人工键入后 `#DetailFieldValue` 与 `#DetailFieldValue_layout` 的职责也得到确认：顶部框是模型，下方框是下方面板副本；点「查询」会用模型覆盖下方副本。
+
+### 6.4 是否存在新旧页面并行或错误入口
+
+| 入口 | 结果 |
+|---|---|
+| `/YeWuXJ/List` | 200，完整业务询价页（型号分栏、`#tab_b_li2`、采购页签） |
+| `/innerenquiry/yewuxj/list.aspx` | 302 → `/YeWuXJ/List`，同一当前文档 |
+| `/skins/etaoerp//InnerEnquiry/YeWuXJ/List.aspx` | 200 但为**降级变体**：同名标题、382,226 字节、含新接口字符串，但无 `#DetailField_FenLan`、无 `#tab_b_li2`，不能做采购查重——属错误入口，旧适配器的 `list_url` 常量仍指向它 |
+| `/Stock/VenQuote/List`、`/Stock/VenQuote`、`/stock/venquote/list.aspx`、`/Stock/VenQuote/List.aspx` | 均 HTTP 错误（404），无独立采购临时询价页面 |
+
+结论：不是两套业务系统并行，而是**同一代接口迁移**——旧接口 404、新接口 200；页面侧只有一个完整入口 `/YeWuXJ/List`，旧 skins 路径是残留的降级文档，不构成可用的第二入口。
+
+### 6.5 对照结论
+
+旧接口确已不适用（404），新适配器在 149/150 上的行数与分页总数与人工原生查询逐项一致；未发现新旧页面并行可用的情况。本轮无采购、无写入、无构建。
+
 
 
