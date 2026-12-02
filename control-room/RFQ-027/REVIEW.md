@@ -1,0 +1,11 @@
+# RFQ-027 | CEO Review R1 (2026-12-02)
+
+**CHANGES_REQUESTED / PURCHASE_RECOVERY_NOT_VERIFIED / INSTALL_NOT_APPROVED**
+
+Reviewed develop 4b0e8c1e9e29a2437ccdca0797e8b346979343b1 against source df3bfae43d89284eb022ad3d056c88962fc6fa02 and evidence HEAD 700fa2b943d0bf1a40f03bdc0d47df9c308331d0. The new diagnostic and notification entry address notify=False, but the incident lifecycle is not yet correct.
+
+Blocking finding: backend.py at candidate lines 1531, 3264–3281, 4275–4280, 4462–4473 shares INSO outage/recovery state between quotation query and inquiry query. A successful quotation query (or other INSO read) can resolve the inquiry incident, reset its clock and suppress its mail even while purchase duplicate history remains unavailable. The added test substitutes a module exception and explicitly calls site recovery, but does not exercise cross-module recovery. Keep the existing incident/outbox infrastructure; give this inquiry operation its own incident identity, duration and recovery evidence; do not let unrelated successes clear it, and preserve existing generic INSO alerts. Cover repeated failure + actual quotation success + 44/45-minute mail review, same-operation recovery, restart and dedup, and legacy alerts. Do not weaken duplicate guards.
+
+Production priority: transfer to one executor running in the normal production Windows user context (prefer WorkBuddy if Codex is still sandboxed). Reconcile SHAHAB/149 and 150 with live Sheets, ERP, ledger, holds and effects. Diagnose actual duplicate query failure, use existing recovery and authorized purchase path for eligible definitely-unsent targets only. If row-specific failure is proven, evaluate bounded isolation to avoid blocking unrelated valid orders; shared failure must not be treated as empty history. Preserve current worker/session ownership and original authorizations. No second scheduler, no historical replay, no unauthorized stop/restart or installation. Do not rebuild until final source scope is frozen; reuse previous evidence and run targeted tests then one final regression/build if code changes. Report actual receipts, Sheets and ledger plus natural cycle status, and exact candidate hashes. No main/release promotion.
+
+CEO verified remote source and report text, not live Windows, actual executable bytes or test execution. No claim of recovered procurement.
