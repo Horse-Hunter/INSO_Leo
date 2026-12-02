@@ -619,9 +619,25 @@ class PlaywrightProcurementHistoryPage:
             bounded_browser_call(frame, 'wait_for_function', "() => !!document.querySelector('#DetailField_FenLan')?.value", timeout=remaining_ms())
         if bounded_browser_call(frame.locator("#DetailField_FenLan"), 'input_value') != "PartNo":
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.RECORD_FIELDS_INVALID)
+        # The ERP's own ``search()`` copies the hidden model into the visible
+        # layout box before serializing the form. Since the 2026-12-02 rebuild the
+        # visible box no longer writes back, so filling only the layout left the
+        # model empty, the list unfiltered and the tab querying another row's
+        # MPN. Set the model the page actually reads, then prove both agree.
         field = frame.locator("#DetailFieldValue_layout")
         bounded_browser_call(field, 'fill', target_mpn, timeout=self._timeout_ms)
-        if bounded_browser_call(field, 'input_value') != target_mpn:
+        state = bounded_browser_call(frame, 'evaluate', """target => {
+            const model = document.querySelector('#DetailFieldValue');
+            const layout = document.querySelector('#DetailFieldValue_layout');
+            if (!model || !layout) return null;
+            model.value = target;
+            layout.value = target;
+            model.dispatchEvent(new Event('input', {bubbles: true}));
+            layout.dispatchEvent(new Event('input', {bubbles: true}));
+            return {model: model.value, layout: layout.value};
+        }""", target_mpn)
+        if (not isinstance(state, dict) or state.get("model") != target_mpn
+                or state.get("layout") != target_mpn):
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
         bounded_browser_call(frame.locator('#tab_b_li2 > a'), 'click', timeout=self._timeout_ms)
         if bounded_browser_call(frame, 'evaluate', "() => String(tab_b_id)") != "4":
@@ -632,10 +648,13 @@ class PlaywrightProcurementHistoryPage:
             query = parse_qs(parsed.query)
             return (
                 parsed.scheme == "https" and parsed.hostname == "yingsuo.alperp.cn"
-                and parsed.path == "/services/stock/select.ashx"
+                and parsed.path == "/api/stock/support/selection"
                 and query.get("action") == ["Stock_VenQuote"]
                 and query.get("para") == [target_mpn]
                 and query.get("pageindex", ["1"]) == [str(page_number)]
+                # The grid issues a second, totals-only call for the same page.
+                # It carries no rows and must never settle a page.
+                and "action_GetCount" not in query
             )
 
         records = []
