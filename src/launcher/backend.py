@@ -3474,6 +3474,7 @@ class ProductionBackend(GuiBackend):
             reason = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
         log.warning("Website recovery deferred", extra={
             "runtime_reason": reason, "runtime_cause": type(exc).__name__,
+            "runtime_trigger": exc.reason if isinstance(exc, V12Fault) else None,
             "runtime_stage": _failure_stage_label(exc) or "",
             "runtime_chain": _failure_chain(exc)})
         # A deferral that sends no mail and raises no alert is still a fault the
