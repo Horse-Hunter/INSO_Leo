@@ -1471,6 +1471,34 @@ def test_paste_entry_refuses_the_list_pages_bulk_import_dialog() -> None:
         panel.open()
 
 
+def test_paste_entry_accepts_the_moved_client_side_import_route() -> None:
+    """2026-12-02: the safe dialog moved to /product/Import (old URL redirects)."""
+
+    host = _PasteEntryHost(
+        frame_url=(
+            "https://yingsuo.alperp.cn/product/Import"
+            "?BillPage=YeWuXJ&VendorID=&h=510"
+        )
+    )
+    panel = PasteImportPanel(_OperationPage(host), wait_seconds=0.05, poll_milliseconds=1)
+
+    panel.open()
+
+    assert panel.frame().url.startswith("https://yingsuo.alperp.cn/product/Import")
+
+
+def test_paste_entry_refuses_the_server_side_import_route() -> None:
+    """The same titled dialog at /YeWuXJ/Import posts action=Import and bills."""
+
+    host = _PasteEntryHost(
+        frame_url="https://yingsuo.alperp.cn/YeWuXJ/Import?BillPage=YeWuXJ"
+    )
+    panel = PasteImportPanel(_OperationPage(host), wait_seconds=0.05, poll_milliseconds=1)
+
+    with pytest.raises(SecurityViolation):
+        panel.open()
+
+
 @pytest.mark.parametrize(
     "rows",
     [
