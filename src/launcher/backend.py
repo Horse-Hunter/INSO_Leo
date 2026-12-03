@@ -184,6 +184,11 @@ _INSO_AUTH_STOP_CODES = AUTH_SESSION_STOP_REASONS
 #: quarter hour used to look like two of the three "cycles" the threshold wants.
 _BROWSER_BLOCK_NOTICE_AFTER = timedelta(minutes=45)
 
+#: The pre-purchase ERP history query is its own incident. Recovery is narrowed
+#: to this diagnostic; a generic INSO read (quotation/TP/Research) may clear the
+#: generic INSO state but must never settle this one.
+_PROCUREMENT_QUERY_FAULT = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+
 #: Reason recorded for a shared stop that carries no code of its own. It has to
 #: satisfy the `[A-Z_]{1,64}` shape the notification review enforces. The old
 #: fallback "V12_INTERNAL_FAILURE" did not (it has digits), so every unclassified
@@ -3288,20 +3293,24 @@ class ProductionBackend(GuiBackend):
             return None
         return SaveReconciliationTarget(item.mpn, brand, item.quantity)
 
-    def _site_recovered(self, site, *, inquiry_query=False):
-        # RFQ-027: only the pre-purchase history query itself can prove that its
-        # own blockage ended. Quotation, TP or Research reading the same ERP may
-        # succeed while that query is still failing; letting any of them through
-        # here cleared the outage, reset the 45-minute clock and cancelled the
-        # pending owner notice.
-        if site == "INSO" and self._inquiry_query_blocked_at is not None and not inquiry_query:
-            log.debug("INSO read recovered; pre-purchase query blockage is unchanged")
-            return
+    def _site_recovered(self, site):
+        # RFQ-027: generic INSO recovery stays independent -- a successful
+        # quotation/TP/Research read really does clear the generic INSO outage.
+        # It must not, however, settle the pre-purchase query incident: that one
+        # has its own evidence and its own 45-minute clock. Narrowing happens by
+        # diagnostic identity so neither recovery can erase the other.
+        if site == "INSO":
+            self._hydrate_fault_diagnostics()
+        blocked = site == "INSO" and self._inquiry_query_blocked_at is not None
         # RFQ-021-R5: an incident record can carry per-order evidence about any
         # order on that site. A scoped trial settles the program-level incidents
         # (and its own orders) but leaves an out-of-scope order's alert evidence
         # exactly as it was; an unscoped run keeps the historical behaviour.
-        if self._v12_store is not None and callable(getattr(self._v12_store, "resolve_incidents", None)):
+        # A module-wide settle is skipped while the procurement query is still
+        # blocked; the per-diagnostic path below then settles only the generic
+        # ones and leaves that incident active.
+        if (not blocked and self._v12_store is not None
+                and callable(getattr(self._v12_store, "resolve_incidents", None))):
             if getattr(self, "_enforce_scope", False):
                 scope = getattr(self, "_run_scope", None)
                 self._v12_store.resolve_incidents(
@@ -3310,28 +3319,39 @@ class ProductionBackend(GuiBackend):
             else:
                 self._v12_store.resolve_incidents(site, at=utc_now())
         with self._lock:
-            if inquiry_query:
-                self._inquiry_query_blocked_at = None
             self._site_outages.pop(site, None)
             self._site_manual_wait.discard(site)
             self._site_fault_since.pop(site, None)
-        self._resolve_faults(site=site)
+        self._resolve_faults(
+            site=site,
+            skip_codes=(_PROCUREMENT_QUERY_FAULT,) if blocked else ())
 
     def _inquiry_query_recovered(self):
         """Clear the pre-purchase query blockage after the query itself worked.
 
         Called only when an ERP procurement-history query returned a settled
         answer (duplicate or not). It is the single recovery basis for
-        ``INSO_INQUIRY_QUERY_WAITING_RECOVERY``.
+        ``INSO_INQUIRY_QUERY_WAITING_RECOVERY``, and it settles only that
+        diagnostic -- generic INSO faults keep their own evidence and their own
+        recovery path.
         """
 
+        self._hydrate_fault_diagnostics()
         with self._lock:
             blocked = self._inquiry_query_blocked_at
             self._inquiry_query_blocked_at = None
+            others = tuple(
+                item for item in self._faults
+                if item.active and item.site == "INSO"
+                and item.code != _PROCUREMENT_QUERY_FAULT)
+            if not others and "INSO" not in self._site_manual_wait:
+                # The outage entry existed only because this query failed.
+                self._site_outages.pop("INSO", None)
+                self._site_fault_since.pop("INSO", None)
         if blocked is not None:
             log.info("Pre-purchase ERP query recovered after %.0f s",
                      max(0.0, (utc_now() - blocked).total_seconds()))
-        self._site_recovered("INSO", inquiry_query=True)
+        self._resolve_faults(reason=_PROCUREMENT_QUERY_FAULT)
 
     def _check_site_recovery(self, rc=None, cfg=None):
         with self._lock:
@@ -3554,13 +3574,21 @@ class ProductionBackend(GuiBackend):
             still_out = set(self._site_outages)
         for site in sites:
             if site not in still_out:
-                self._resolve_faults(site=site)
+                # A completed quotation proves generic INSO reads work; it is
+                # not evidence that the pre-purchase query recovered. After a
+                # restart the outage map is empty, so this is the path that used
+                # to settle the still-blocked procurement incident.
+                self._resolve_faults(
+                    site=site,
+                    skip_codes=(_PROCUREMENT_QUERY_FAULT,) if site == "INSO" else ())
 
-    def _resolve_faults(self, *, site=None, reason=None):
+    def _resolve_faults(self, *, site=None, reason=None, skip_codes=()):
         """Mark a recovered fault resolved and persist that evidence.
 
         The page must not show history as live, and a restart must not either:
         the same incident row that carries the diagnostic is settled here.
+        ``skip_codes`` narrows a site-wide recovery to the faults it actually
+        disproved, so one operation's success never closes another's incident.
         """
 
         settled = []
@@ -3568,7 +3596,8 @@ class ProductionBackend(GuiBackend):
             updated, changed = [], False
             for item in self._faults:
                 match = (reason is not None and item.code == reason) or (
-                    reason is None and site is not None and item.site == site)
+                    reason is None and site is not None and item.site == site
+                    and item.code not in skip_codes)
                 if match and item.recovered_at is None:
                     item = replace(item, recovered_at=utc_now().isoformat(),
                                    phase="已恢复", next_retry_at=None)

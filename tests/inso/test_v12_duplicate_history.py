@@ -566,7 +566,7 @@ class FakePlaywrightPage:
             if self.elements.get("#leftlike", {}).get("checked"):
                 search_data["leftlike"] = "on"
             request = _FakeRequest(
-                "https://yingsuo.alperp.cn/services/innerEnquiry/yewuxj.ashx?action=List_Detail&BillPage=YeWuXJ",
+                "https://yingsuo.alperp.cn/api/innerenquiry/yewuxj/actions?action=List_Detail&BillPage=YeWuXJ",
                 urlencode({"searchData": json.dumps(search_data)}),
             )
             response = _FakeResponse(request, self._response_rows)
@@ -917,7 +917,7 @@ def test_query_dispatch_fails_when_pending_state_is_not_explicitly_idle() -> Non
 
 def test_exact_request_matching_requires_current_mpn_and_nolike() -> None:
     request = _FakeRequest(
-        "https://yingsuo.alperp.cn/services/innerEnquiry/yewuxj.ashx?action=List_Detail&BillPage=YeWuXJ",
+        "https://yingsuo.alperp.cn/api/innerenquiry/yewuxj/actions?action=List_Detail&BillPage=YeWuXJ",
         urlencode(
             {
                 "searchData": json.dumps(
@@ -941,10 +941,23 @@ def test_exact_request_matching_requires_current_mpn_and_nolike() -> None:
     assert not _is_exact_history_request(request, MPN)
 
 
+def test_exact_request_ignores_the_totals_only_call() -> None:
+    """The grid re-queries the same body for counts; that response has no rows."""
+
+    body = urlencode(
+        {"searchData": json.dumps(
+            {"DetailField": "PartNo", "DetailFieldValue": MPN, "nolike": "on"})}
+    )
+    counted = _FakeRequest(
+        "https://yingsuo.alperp.cn/api/innerenquiry/yewuxj/actions"
+        "?action=List_Detail&BillPage=YeWuXJ&action_GetCount=true", body)
+    assert not _is_exact_history_request(counted, MPN)
+
+
 def test_exact_request_preserves_plus_in_form_encoded_mpn() -> None:
     target = "LM+358"
     request = _FakeRequest(
-        "https://yingsuo.alperp.cn/services/innerEnquiry/yewuxj.ashx?action=List_Detail&BillPage=YeWuXJ",
+        "https://yingsuo.alperp.cn/api/innerenquiry/yewuxj/actions?action=List_Detail&BillPage=YeWuXJ",
         urlencode(
             {
                 "searchData": json.dumps(
@@ -971,7 +984,7 @@ def test_duplicate_mpn_v1_normalizes_only_unicode_trim_and_ascii_case() -> None:
 
 def test_exact_request_accepts_dup_mpn_v1_normalization_without_fuzzy_match() -> None:
     url = (
-        "https://yingsuo.alperp.cn/services/innerEnquiry/yewuxj.ashx"
+        "https://yingsuo.alperp.cn/api/innerenquiry/yewuxj/actions"
         "?action=List_Detail&BillPage=YeWuXJ"
     )
     normalized_request = _FakeRequest(
@@ -1009,7 +1022,7 @@ def test_exact_request_accepts_dup_mpn_v1_normalization_without_fuzzy_match() ->
 
 def test_exact_request_shape_reports_only_serialized_keys() -> None:
     request = _FakeRequest(
-        "https://yingsuo.alperp.cn/services/innerEnquiry/yewuxj.ashx",
+        "https://yingsuo.alperp.cn/api/innerenquiry/yewuxj/actions",
         urlencode(
             {
                 "searchData[DetailField]": "PartNo",

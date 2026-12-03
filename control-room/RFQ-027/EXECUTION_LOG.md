@@ -107,5 +107,42 @@
 
 旧接口确已不适用（404），新适配器在 149/150 上的行数与分页总数与人工原生查询逐项一致；未发现新旧页面并行可用的情况。本轮无采购、无写入、无构建。
 
+## 7. CEO R2 收尾整改（2026-12-03）
+
+R2 结论：根因与对照证据接受（`ROOT_CAUSE_ACCEPTED / READ_ADAPTER_EVIDENCE_ACCEPTED`），仅剩告警生命周期与下游读取核对。
+
+### 7.1 告警恢复的残余耦合（已修，未新增框架）
+
+- `_site_recovered("INSO")` 不再对全部 INSO 恢复提前返回：通用 INSO 故障仍可由报价/TP/Research 的成功读取清除，但其模块级 `resolve_incidents` 在采购查询受阻时跳过，改由 `_resolve_faults(site=..., skip_codes=(_PROCUREMENT_QUERY_FAULT,))` 按诊断逐条结算。这样通用故障恢复独立，采购事件不被误关。
+- `_inquiry_query_recovered()` 只结算自己的诊断（`_resolve_faults(reason=_PROCUREMENT_QUERY_FAULT)`），不再 `_site_recovered` 式清整站；仅当没有其他活动 INSO 故障且不在人工登录等待时，才移除为本次失败建立的 outage 条目，`_site_manual_wait` 一律不动。
+- `_resolve_faults_after_success()` 对 INSO 传入 `skip_codes`。这正是 R2 指出的重启路径：重启后 `_site_outages` 为空，报价完成曾会 `_resolve_faults(site="INSO")` 把仍在受阻的采购事件持久化为已恢复。
+- 恢复前先 `_hydrate_fault_diagnostics()`，确保重启后的专用时钟与诊断都来自持久 incident，而不是进程内存。
+- 测试补充：重启 → 报价完成 → 通用 `INSO_WAITING_RECOVERY` 被结算、采购诊断仍活动、45 分钟通知仍可发；随后查重自身成功才转 `EVENT_NOT_CURRENT`；同一故障仍只有 1 条 incident 命令。
+
+### 7.2 同一迁移的下游读取（已修）
+
+- 采购对账与保存前基线 `PlaywrightReadOnlySaveReconciler` 使用的是**客户询价列表**精确查询（`PlaywrightDuplicateHistoryPage`），其匹配器仍等 `/services/innerEnquiry/yewuxj.ashx?action=List_Detail`。实测该路径已 **404**，新路径 `/api/innerenquiry/yewuxj/actions?action=List_Detail` 返回 200。若不修，即使查重恢复，每次采购都会在 `submission_baseline` 以 `RECONCILIATION_UNREADABLE` 被拒绝。
+- 已把匹配器改到新路径，并排除同页只返 `{total}` 的 `action_GetCount` 兄弟请求；`EXACT_HISTORY_REQUEST_URL` 与 `research/inso_history.py` 的证据 URL 标签同步更新。
+- 只读实测（真实页面）：`SRP4020FA-2R0M` → 0 行，`complete=true / matched=true`；`AMPLA1004S-R22MT` → 1 行，BillID `6048945`，同样 `complete/matched=true`。保存基线和对账读取恢复可用。
+
+### 7.3 生产入口与下游影响核对
+
+- 生产真实链路：登录 → 首页原生菜单 `a#iframe_YeWuXJ_menu` → `iframe#iframe_YeWuXJ_frame`，落到 `/YeWuXJ/List`；`is_inso_list_url` 接受 `/yewuxj/list`。`InsoDuplicateHistoryReader.list_url` 里的 `/skins/etaoerp/…` 只是 shell_frame 分支的元数据标签，不参与导航（R2 判断一致）。
+- 受同一迁移影响的下游读取只有上述客户列表精确查询；采购粘贴导入依赖页面自身 `pasteImport`（源码中只有注释提到旧 `/services/product/import.ashx`，未硬编码请求），保存/发送由页面按钮完成，本次未改动。
+- 未发现需要第二条 ERP 写路径或页面重写。
+
+### 7.4 包数量 2876 → 2872 与回归失败基线
+
+- 逐文件对比两版清单，减少的正好 4 个文件，均为 Microsoft API-set 转发 DLL，不是产品模块：`api-ms-win-core-fibers-l1-1-0/1-1-1`、`api-ms-win-core-kernel32-legacy-l1-1-1`、`api-ms-win-core-sysinfo-l1-2-0`；无新增文件。证据：`evidence/package-delta-20261203.txt`。
+- 回归：同一命令在改动前后各跑一次，失败 nodeid **逐条相同**（34/34，`nodeids identical: True`），且 `tests/order_mail/test_inspection.py` 单独运行即通过——属多目录共进程时的环境干扰；另有 1 项 core 用例被沙箱阻止 PowerShell 子进程。早前记录的 “33” 是同一环境在另一种临时目录状态下的计数（32+1），不是代码回归。完整 nodeid 见 `evidence/regression-baseline-20261203.txt`。
+- 本轮相关目录：`tests/inso + tests/launcher` 2108 passed；`tests/research/test_inso_history.py` 15 passed；定向 102 passed；`ruff` 全过。
+
+### 7.5 最终候选
+
+- `build/windows-release-stage-1.7/dist/INSO_V1.7/INSO_V1.7.exe`，SHA256 `e4a22ec174931ffe359e8df6c8ef384ae2f07f8b83d6b5caf3b442a5431ae807`。
+- 2872 文件；清单 `RFQ-027-INSO_V1.7-artifact-manifest-r4.sha256`（SHA256 `1c1e9907…aa1e`），`VERIFY_RESULT = PASS`；`--self-check` 与发布扫描通过。
+- 未安装、未覆盖生产 EXE、未晋升 main/release；等待 Owner 安装授权后复核两笔资格并按原流程执行。
+
+
 
 

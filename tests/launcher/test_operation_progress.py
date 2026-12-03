@@ -237,6 +237,16 @@ def test_purchase_query_blockage_survives_restart_without_a_duplicate_notice(
             command, start + timedelta(minutes=44)) == "CURRENT_REVIEW_PENDING"
         assert restarted._review_current_mail(
             command, start + timedelta(minutes=45)) is None
+        # A completed quotation after the restart must clear only the generic
+        # INSO fault. The still-blocked procurement incident keeps its clock and
+        # its pending notice; the empty outage map is not recovery evidence.
+        generic = restarted._record_fault_diagnostic("INSO_WAITING_RECOVERY", site="INSO")
+        restarted._resolve_faults_after_success("quotation")
+        by_code = {fault.code: fault for fault in restarted._faults}
+        assert by_code[generic.code].recovered_at is not None
+        assert by_code[launcher._PROCUREMENT_QUERY_FAULT].recovered_at is None
+        assert restarted._review_current_mail(
+            command, start + timedelta(minutes=45)) is None
         restarted._inquiry_query_recovered()
         assert restarted._review_current_mail(
             command, start + timedelta(minutes=46)) == "EVENT_NOT_CURRENT"

@@ -282,7 +282,7 @@ class PlaywrightInsoReadOnlyBrowser:
             raise InsoReadError("QUERY_MPN_REQUIRED")
         url = (
             f"{self._config.login_url.rstrip('/')}"
-            "/services/stock/select.ashx"
+            "/api/stock/support/selection"
             "?action=Stock_VenQuote"
             f"&para={quote(mpn_clean, safe="")}"
             "&DetailField=PartNo"

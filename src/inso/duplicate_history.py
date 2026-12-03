@@ -55,9 +55,11 @@ EXACT_MATCH_CHECKBOX = "#nolike"
 #: ``查询`` button.
 QUERY_BUTTON = "#select_btns"
 
-# Exact, read-only request confirmed in the authenticated INSO shell.
+# Exact, read-only request confirmed in the authenticated INSO shell. The ERP
+# moved this from /services/innerEnquiry/yewuxj.ashx on 2026-12-02; the old path
+# now answers 404.
 EXACT_HISTORY_REQUEST_URL = (
-    "/services/innerEnquiry/yewuxj.ashx"
+    "/api/innerenquiry/yewuxj/actions"
     "?action=List_Detail&BillPage=YeWuXJ"
 )
 
@@ -1362,9 +1364,12 @@ def _is_exact_history_request(request: object, target: str) -> bool:
             url.scheme != "https"
             or url.hostname != "yingsuo.alperp.cn"
             or str(request.method).upper() != "POST"
-            or not url.path.casefold().endswith("/innerenquiry/yewuxj.ashx")
+            or not url.path.casefold().endswith("/api/innerenquiry/yewuxj/actions")
             or query.get("action", [""])[0] != "List_Detail"
             or query.get("BillPage", [""])[0] != "YeWuXJ"
+            # The grid issues a second, totals-only call with the same body.
+            # It carries no rows and must never settle the exact query.
+            or "action_GetCount" in query
         ):
             return False
         body = str(getattr(request, "post_data", "") or "")
