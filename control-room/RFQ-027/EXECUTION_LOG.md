@@ -146,3 +146,16 @@ R2 结论：根因与对照证据接受（`ROOT_CAUSE_ACCEPTED / READ_ADAPTER_EV
 
 
 
+
+## 8. 最终安装与生产恢复（2026-12-03 09:20–09:45）
+
+- 安装前：身份 `LEO229\Leo`；生产 GUI 3176 + 观察 8056（`--start-inquiry` / `--watch-runtime`），起于 11-30；Chrome 9222 仍为 PID 11364；台账 `workflow.sqlite3` integrity ok、41 条采购记录、无未决 write intent；149/150 均为 QUEUED 且无派发证据。空闲窗口内停止两个进程（程序只有托盘退出、无 IPC，关窗仅最小化），WAL checkpoint 后哈希 `7a4dc3c1…f49a`。
+- 备份：`backup_running_release.ps1` → PASS，快照 `dist\release-backups\RFQ-027-pre-switch-20261203T012253Z`（EXE `0e8dcfe2…` + `_internal` 2875 + config，runtime junction 未复制）；台账逐字节复制，`DB_VERIFY_RESULT = PASS`（stopped proven、purchase_rows 41、event_age 0.28h）。
+- 首次安装：r4 清单 2872 项 PASS，`INSTALL_RESULT = PASS`，装机 `e4a22ec1…`，旧程序留 `.prev-20261203T012509Z`；runtime junction、production.json `65658fba…`、research.json `bdd15f42…`、台账哈希均未变。
+- 启动后首个周期：查重通过（150 在 3 秒内 `DUPLICATE_CHECK_CONFIRMED`），全周期 80.9s，不再是 570s。**但采购在 `prepare-paste-open` 失败**：ERP 把表单的粘贴页从 `/skins/etaoerp/product/Import.aspx` 迁到 `/product/Import`（旧地址 302 到新地址），适配器仍按旧路径认 frame，15s 等不到 → `CONTROL_NOT_FOUND / PURCHASE_EXCEPTION`。
+- 现场核实：`/product/Import` 仍是**客户端回填**（`pasteImport(1)` 本地 `returnSet`，无服务端 POST）；`/YeWuXJ/Import` 是**服务端建单**（`Import()` → `?action=Import` → BillID），继续列为禁止入口。149 被启动隔离为 `INTERRUPTED_UNSENT / MANUAL_REVIEW`（历史多轮查重事件），150 为 `PURCHASE_EXCEPTION / VALIDATION_FAILED`；两者均无 `SAVE_DISPATCH_ARMED` 等派发证据。
+- 最小修复：`PASTE_ENTRY_PATHS = ("/product/Import", "/skins/etaoerp/product/Import.aspx")`，并显式拒绝 `SERVER_IMPORT_PATH = "/YeWuXJ/Import"`；新增两条测试。84 项采购写入测试通过。
+- 二次备份/安装：`RFQ-027-pre-switch2-20261203T013430Z`（EXE `e4a22ec1…`、DB `6947d295…`，DB verify PASS）；候选 B 2872 项、EXE `91e8048a322acba33e46f290d5cb9ef8f022c934d8ebcd3ae521c1a21b0b09f3`、清单 r5 `26946993…`，`INSTALL_RESULT = PASS`，旧程序留 `.prev-20261203T013614Z`。
+- 候选 B 启动于 09:36:52（GUI 16220 / 观察 24588）。09:36:56 周期：inquiry 8.5s、quotation 5.5s、tp 0.03s，调度正常；两笔因持久状态（149 MANUAL_REVIEW、150 COMPLETED）不会被自动重取。
+- 实时 Sheets（独立服务账号只读）：SHAHAB 149/150 均为 `未发`。ERP 无两笔单据，无派发事件。
+- 待办：程序的唯一单笔重跑入口是任务中心右键菜单「重跑采购流程」，需人工点两次；完成后复核 ERP 回执、Sheets 回写与台账。
