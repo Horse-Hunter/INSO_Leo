@@ -34,3 +34,12 @@
 - 初次打包因 Tcl 环境指向旧冻结目录的改名路径，PyInstaller 未收集 Tk 数据。关闭本次独立 staging 的自检错误框，官方脚本拒收该产物。以独立的标准 Tcl/Tk 目录重试后，通过既有 BuildOnly 门禁。最终制品补齐五个已按 r5 清单核验的 Tcl 标准模块，四个 API-set DLL 由本次 PyInstaller 额外收集，较 r5 多四个文件。未修改项目打包代码。
 - EXE SHA256 `cd062f1eb5a13a05bf5ec4df1d7f2eebdc4ecbc85e1f80404751efa736ee94d7`。清单 SHA256 `6c7b77e38af5eb09d1dcfc8824285d76e1c217ef10a1197268b93ee55ef14c1a`。2,876 文件，缺失、哈希不符、多余均为 0。冻结依赖自检退出码 0，发布扫描通过。在隔离副本上运行冻结预览自检，两轮均通过，未启动业务或邮件线程。
 - 产物位于该独立 checkout 的 `build/windows-release-stage-1.7/dist/INSO_V1.7`；清单位于 `.tmp/RFQ-028-INSO_V1.7-artifact-manifest.sha256`。现行安装、main、release/previous 与开发基线未推进。直接 Git 网络连接被环境限制，通过 GitHub 写入同树独立执行分支。
+
+## 5. CEO R2 现场验证交接 · 2026-12-03 CST
+
+**状态：`DESKTOP_PREFLIGHT_BLOCKED / CODEX_EXECUTOR_STOPPED / WORKBUDDY_TAKEOVER_PENDING / NOT_APPROVED_FOR_INSTALL`。** 已查阅本分支 CEO [审核](REVIEW.md)（blob `41384c803f16d849d05d96215e30a80d4b7d23a2`，标题 R1，正文含 R2 接续要求）。
+
+- 重新预检，实际 Windows 身份为 `LEO229\CodexSandboxOffline`。只读打开输入桌面句柄成功，`GetForegroundWindow()` 返回 `0`，因此人工选中标签页无从可靠确认。CurrentUser DPAPI 对合成数据加密失败（`CryptographicException`），本轮未读取真实凭据。
+- 复核装机 r5 SHA256 `91e8048a322acba33e46f290d5cb9ef8f022c934d8ebcd3ae521c1a21b0b09f3`，既有候选 SHA256 `cd062f1eb5a13a05bf5ec4df1d7f2eebdc4ecbc85e1f80404751efa736ee94d7`。本轮在预检后停止，未启动焦点监测、旧新对照、第二调度器或候选安装，没有后台执行进程由本轮遗留。未重建候选，未改生产或晋升分支。
+- WorkBuddy 是下一位唯一现场 Executor。先在原生产机器的 `LEO229\Leo` 交互桌面独立验证非零 HWND、人工选中标签页身份以及 CurrentUser 合成 DPAPI 往返。然后对现有 r5 被动订阅 `EVENT_SYSTEM_FOREGROUND`，记录时间、HWND、进程及无敏感内容的选中标签页和目标生命周期标识。关联 r5 自然轮询与连接、建页、导航、DOM 操作、关页和断开阶段，逐项区分 Windows 前台变化与 Chrome 标签页选择变化。勿将轮询的前后采样或只观察 Target 列表当作短暂激活证据。
+- 在同一桌面和原 Chrome 用只读、无订单探测对照 r5 与候选，覆盖其他应用在前台、Chrome 已最小化及用户正在使用另一个 Chrome 标签页。证据显示有其他触发链才做最小源码修正。否则依据现场证据决定复用已核验候选，并如实报告未复现或仍不可判定的场景。证据提交 CEO 独立复审，取得明确安装授权前保持 r5。授权安装后观察新版自然轮询。
