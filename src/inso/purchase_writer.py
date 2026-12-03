@@ -30,10 +30,11 @@ from .write_safety import (
     WriteAction,
 )
 
-#: The purchase form's own 粘贴 dialog. Verified live 2026-11-21: the form's
-#: ``product_import()`` opens ``windows('粘贴导入', 1050, 600,
-#: 'product/Import.aspx?BillPage=…&VendorID=…', …, appendRow)``.
-PASTE_ENTRY_PATH = "/skins/etaoerp/product/Import.aspx"
+#: The purchase form's own 粘贴 dialog. The ERP moved it to ``/product/Import``
+#: on 2026-12-02 (the old ``/skins/etaoerp/product/Import.aspx`` still redirects
+#: there). Its 保存数据 binds ``pasteImport(1)``, which hands the previewed rows
+#: back to the form in-page and never posts a bill.
+PASTE_ENTRY_PATHS = ("/product/Import", "/skins/etaoerp/product/Import.aspx")
 
 #: The business-inquiry LIST page's bulk import. Same dialog title, different
 #: handler: its 保存数据 binds ``Import()`` -> ``$.post(?action=Import)`` and
@@ -41,6 +42,11 @@ PASTE_ENTRY_PATH = "/skins/etaoerp/product/Import.aspx"
 #: 2026-11-21: this path must never be used for the draft flow, so it is
 #: rejected by identity rather than merely avoided.
 BULK_IMPORT_PATH = "/skins/etaoerp/innerenquiry/yewuxj/import.aspx"
+
+#: The same server-side dialog under its 2026-12-02 route. Rejected explicitly:
+#: its footer calls ``Import()`` and creates a real bill, so mistaking it for the
+#: form's client-side paste would bypass every draft/save protection.
+SERVER_IMPORT_PATH = "/YeWuXJ/Import"
 
 _QUOTATION_TYPES = frozenset({"需要问全价格", "普通询价"})
 _CUSTOMERS = frozenset({"深圳阿尔克贸易有限公司"})
@@ -242,11 +248,11 @@ class SaveDispatchStore(Protocol):
 class PasteImportPanel:
     """The purchase form's own 粘贴 dialog; an in-page frame, not a tab.
 
-    Verified live 2026-11-21. The form's ``#product_import_`` control is the one
-    labelled "粘贴"; the LIST page has an identically identified control labelled
-    "导入" that opens a *different* dialog which creates server-side bills, so
-    position and label are both checked and the frame URL is pinned to
-    :data:`PASTE_ENTRY_PATH`.
+    Verified live 2026-11-21, re-verified 2026-12-03. The form's
+    ``#product_import_`` control is the one labelled "粘贴"; the LIST page has an
+    identically identified control labelled "导入" that opens a *different*
+    dialog which creates server-side bills, so position and label are both
+    checked and the frame URL is pinned to :data:`PASTE_ENTRY_PATHS`.
 
     Clicking it runs ``product_import()``, which calls the ERP's own
     ``windows('粘贴导入', 1050, 600, 'product/Import.aspx?BillPage=…&VendorID=…',
@@ -1392,10 +1398,12 @@ def _require_paste_entry_url(url: str) -> None:
     parsed = urlsplit(url)
     if parsed.path.casefold() == BULK_IMPORT_PATH:
         raise SecurityViolation("bulk import dialog is forbidden")
+    if parsed.path == SERVER_IMPORT_PATH:
+        raise SecurityViolation("server-side import dialog is forbidden")
     if (
         parsed.scheme != "https"
         or parsed.hostname != "yingsuo.alperp.cn"
-        or parsed.path != PASTE_ENTRY_PATH
+        or parsed.path not in PASTE_ENTRY_PATHS
         or parsed.username
         or parsed.password
         or parsed.fragment

@@ -61,6 +61,7 @@ class LowerFrame:
         self.number = 0
         self.value = ""
         self.calls = []
+        self.model_sets = []
         self.page = self
 
     def locator(self, selector):
@@ -89,8 +90,13 @@ class LowerFrame:
 
         return Locator()
 
-    def evaluate(self, expression):
-        return "4"
+    def evaluate(self, expression, arg=None):
+        if arg is None:
+            return "4"
+        # The ERP serializes the hidden model, not the visible layout copy.
+        self.value = arg
+        self.model_sets.append(arg)
+        return {"model": arg, "layout": arg}
 
     def wait_for_function(self, expression, *, arg, timeout):
         assert arg["ids"] == [r["id"] for r in self.pages[self.number - 1]]
@@ -108,7 +114,7 @@ class LowerFrame:
             def __exit__(self, *args):
                 self.value = SimpleNamespace(
                     status=200,
-                    url="https://yingsuo.alperp.cn/services/stock/select.ashx"
+                    url="https://yingsuo.alperp.cn/api/stock/support/selection"
                     f"?action=Stock_VenQuote&para={frame.value}&pageindex={frame.number}",
                     json=lambda: {"rows": frame.pages[frame.number - 1], "total": -1},
                 )
@@ -124,6 +130,14 @@ def test_native_lower_query_reads_every_page_not_upper_query():
     assert ("click", "#tab_b_li2 > a") in frame.calls
     assert ("click", "#select_btns_layout") in frame.calls
     assert ("click", "#select_btns") not in frame.calls
+
+
+def test_native_query_writes_the_hidden_search_model_the_erp_serializes():
+    frame = LowerFrame([[row(1)]], total=1)
+    PlaywrightProcurementHistoryPage(frame).query_exact_response("MPN")
+    # Filling only the visible layout box left the model empty after the
+    # 2026-12-02 rebuild, so the tab queried another row's MPN.
+    assert frame.model_sets == ["MPN"]
 
 
 def test_lower_render_uses_display_whitespace_without_altering_raw_model():

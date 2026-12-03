@@ -184,6 +184,11 @@ _INSO_AUTH_STOP_CODES = AUTH_SESSION_STOP_REASONS
 #: quarter hour used to look like two of the three "cycles" the threshold wants.
 _BROWSER_BLOCK_NOTICE_AFTER = timedelta(minutes=45)
 
+#: The pre-purchase ERP history query is its own incident. Recovery is narrowed
+#: to this diagnostic; a generic INSO read (quotation/TP/Research) may clear the
+#: generic INSO state but must never settle this one.
+_PROCUREMENT_QUERY_FAULT = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+
 #: Reason recorded for a shared stop that carries no code of its own. It has to
 #: satisfy the `[A-Z_]{1,64}` shape the notification review enforces. The old
 #: fallback "V12_INTERNAL_FAILURE" did not (it has digits), so every unclassified
@@ -597,6 +602,27 @@ def _fault_detail(exc, limit=3):
     return " <- ".join(parts)
 
 
+#: Internal workflow sentinels that the task centre must never show raw. The
+#: stored value stays untouched (routing and retry logic compare it verbatim);
+#: only the Owner-facing projection is translated, and it names the blocked
+#: business, the cause and what happens next.
+_OPERATOR_REMARKS = {
+    "Research preparation requires manual handling":
+        "询价采购受阻：采购前 ERP 采购历史查询未完成，本单仍在队列；"
+        "程序会自动重试，查重通过前不会提交采购。原因与处理见“异常与通知”。",
+    "NO_MATCHING_PRODUCT": "调研无报价（未发采购）",
+    "SOURCE_UNAVAILABLE": "调研来源暂不可用，等待重试（未发采购）",
+    "RETRYABLE_FAILURE": "调研暂时失败，等待重试（未发采购）",
+    "RESEARCH_SOURCE_FAILURE": "调研来源失败，等待重试（未发采购）",
+}
+
+
+def _operator_remark(value):
+    if not isinstance(value, str) or not value:
+        return value or ""
+    return _OPERATOR_REMARKS.get(value, value)
+
+
 #: Manual order actions and what they actually need (RFQ-021-R3 P0-C):
 #: the module that must be enabled and every external write family they reach.
 #: ``edit`` writes a Google cell, ``purchase`` reruns a flow that ends in a
@@ -799,6 +825,12 @@ class ProductionBackend(GuiBackend):
         # Wall-clock first-fault time per site/reason.  The outage clock above is
         # monotonic and cannot be shown to the Owner or survive a restart.
         self._site_fault_since: dict[str, datetime] = {}
+        # RFQ-027: the pre-purchase ERP history query is its own fault.  It is
+        # recorded here, not inferred from the INSO outage clock, because a
+        # successful quotation read is not evidence that this query recovered.
+        # Keeping a separate start is also what makes the 45-minute owner notice
+        # measure the real blockage instead of the last unrelated INSO deferral.
+        self._inquiry_query_blocked_at: datetime | None = None
         self._fault_first_seen: dict[str, datetime] = {}
         self._fault_last_seen: dict[str, datetime] = {}
         self._fault_counts: dict[str, int] = {}
@@ -1440,7 +1472,7 @@ class ProductionBackend(GuiBackend):
                         begin_inquiry=self._begin_duplicate_check,
                         reset=self._close_inso_order_tab,
                         wait=self._stop.wait,
-                        on_success=lambda: self._site_recovered("INSO"),
+                        on_success=self._inquiry_query_recovered,
                     ),
                     research_facts=ResearchExcelFactsProvider(ResearchExcelOutput(self._excel)),
                     purchase_writer=_LivePurchaseDraftWriter(
@@ -2072,7 +2104,10 @@ class ProductionBackend(GuiBackend):
                     # and other modules alive even after hours of read failures.
                     # No permanent pause or source-wide outage claim is proved.
                     retry = None
-                    self._defer_website_poll(exc, runtime.poll_interval, notify=False, recoverable_read=True)
+                    self._defer_website_poll(
+                        exc, runtime.poll_interval, notify=False, recoverable_read=True,
+                        inquiry_query_exhausted=recoverable_inso and module == "inquiry",
+                    )
                 elif site != "Browser/CDP" and monotonic()-since >= 10800:
                     paused, retry, reason = True, None, f"{site}连续三小时未恢复，请人工处理"
                 elif not self._defer_website_poll(exc, timedelta(seconds=retry)):
@@ -3259,11 +3294,23 @@ class ProductionBackend(GuiBackend):
         return SaveReconciliationTarget(item.mpn, brand, item.quantity)
 
     def _site_recovered(self, site):
+        # RFQ-027: generic INSO recovery stays independent -- a successful
+        # quotation/TP/Research read really does clear the generic INSO outage.
+        # It must not, however, settle the pre-purchase query incident: that one
+        # has its own evidence and its own 45-minute clock. Narrowing happens by
+        # diagnostic identity so neither recovery can erase the other.
+        if site == "INSO":
+            self._hydrate_fault_diagnostics()
+        blocked = site == "INSO" and self._inquiry_query_blocked_at is not None
         # RFQ-021-R5: an incident record can carry per-order evidence about any
         # order on that site. A scoped trial settles the program-level incidents
         # (and its own orders) but leaves an out-of-scope order's alert evidence
         # exactly as it was; an unscoped run keeps the historical behaviour.
-        if self._v12_store is not None and callable(getattr(self._v12_store, "resolve_incidents", None)):
+        # A module-wide settle is skipped while the procurement query is still
+        # blocked; the per-diagnostic path below then settles only the generic
+        # ones and leaves that incident active.
+        if (not blocked and self._v12_store is not None
+                and callable(getattr(self._v12_store, "resolve_incidents", None))):
             if getattr(self, "_enforce_scope", False):
                 scope = getattr(self, "_run_scope", None)
                 self._v12_store.resolve_incidents(
@@ -3275,7 +3322,36 @@ class ProductionBackend(GuiBackend):
             self._site_outages.pop(site, None)
             self._site_manual_wait.discard(site)
             self._site_fault_since.pop(site, None)
-        self._resolve_faults(site=site)
+        self._resolve_faults(
+            site=site,
+            skip_codes=(_PROCUREMENT_QUERY_FAULT,) if blocked else ())
+
+    def _inquiry_query_recovered(self):
+        """Clear the pre-purchase query blockage after the query itself worked.
+
+        Called only when an ERP procurement-history query returned a settled
+        answer (duplicate or not). It is the single recovery basis for
+        ``INSO_INQUIRY_QUERY_WAITING_RECOVERY``, and it settles only that
+        diagnostic -- generic INSO faults keep their own evidence and their own
+        recovery path.
+        """
+
+        self._hydrate_fault_diagnostics()
+        with self._lock:
+            blocked = self._inquiry_query_blocked_at
+            self._inquiry_query_blocked_at = None
+            others = tuple(
+                item for item in self._faults
+                if item.active and item.site == "INSO"
+                and item.code != _PROCUREMENT_QUERY_FAULT)
+            if not others and "INSO" not in self._site_manual_wait:
+                # The outage entry existed only because this query failed.
+                self._site_outages.pop("INSO", None)
+                self._site_fault_since.pop("INSO", None)
+        if blocked is not None:
+            log.info("Pre-purchase ERP query recovered after %.0f s",
+                     max(0.0, (utc_now() - blocked).total_seconds()))
+        self._resolve_faults(reason=_PROCUREMENT_QUERY_FAULT)
 
     def _check_site_recovery(self, rc=None, cfg=None):
         with self._lock:
@@ -3333,7 +3409,8 @@ class ProductionBackend(GuiBackend):
             return False
         return True
 
-    def _defer_website_poll(self, exc, interval, *, notify=True, recoverable_read=False):
+    def _defer_website_poll(self, exc, interval, *, notify=True, recoverable_read=False,
+                            inquiry_query_exhausted=False):
         site = _website_failure(exc)
         if site is None:
             return False
@@ -3351,6 +3428,8 @@ class ProductionBackend(GuiBackend):
                 return True  # Explicit Owner stop always wins over automatic recovery.
             since = self._site_outages.setdefault(site, monotonic())
             self._site_fault_since.setdefault(site, utc_now())
+            if inquiry_query_exhausted and self._inquiry_query_blocked_at is None:
+                self._inquiry_query_blocked_at = utc_now()
             if not recoverable_read and site != "Browser/CDP" and monotonic() - since >= 3 * 60 * 60:
                 return False
             cause, visited = exc, set()
@@ -3367,9 +3446,13 @@ class ProductionBackend(GuiBackend):
             self._next_poll_at = utc_now() + interval
             detail = ("等待人工完成登录或验证，程序会自动检查恢复；不会自动重复提交。"
                       if site in self._site_manual_wait else
+                      "采购前 ERP 查询未成功，订单仍在采购队列；程序会自动重试，"
+                      "查重未通过前不会提交采购。" if inquiry_query_exhausted else
                       "必要操作暂未成功，等待下一轮恢复；不会自动重复提交。")
             overall = ("表格读取未完成，等待下一轮重试"
-                       if site == "Google Sheets" and recoverable_read else f"等待{site}恢复")
+                       if site == "Google Sheets" and recoverable_read else
+                       "询价采购等待 ERP 查询恢复" if inquiry_query_exhausted else
+                       f"等待{site}恢复")
             self._health = HealthReport(tuple(
                 HealthItem(name, "等待恢复" if name == site or name == "Research" else "待命", detail)
                 for name in self._components()), overall)
@@ -3387,6 +3470,8 @@ class ProductionBackend(GuiBackend):
             # The sheet is reachable; the program's own page channel is not. Say
             # so, instead of reporting a Google outage the Owner can disprove.
             reason = "GOOGLE_PAGE_UNRESPONSIVE"
+        if inquiry_query_exhausted:
+            reason = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
         log.warning("Website recovery deferred", extra={
             "runtime_reason": reason, "runtime_cause": type(exc).__name__,
             "runtime_stage": _failure_stage_label(exc) or "",
@@ -3395,7 +3480,21 @@ class ProductionBackend(GuiBackend):
         # Owner must be able to read in the GUI. After the TLS fix this is the
         # most common fault path, so silence here would be a hole, not a feature:
         # record it locally, never mail it, never alert an order, keep the run.
-        if recoverable_read or not notify:
+        if inquiry_query_exhausted:
+            diagnostic = self._record_fault_diagnostic(
+                reason, site=site, stage="采购前 ERP 查询",
+                cause_class=self._fault_cause_label(exc),
+                escalation="本轮已推迟。持续 45 分钟仍未恢复时，按既有规则通知负责人。",
+                external_effect="本次查询未完成，未新增外部写入意图",
+                impact="受阻订单仍在采购队列；报价与 TP 保持各自调度。",
+                next_retry_at=utc_now() + interval, deferred=True,
+            )
+            if self._v13_ledger_ready:
+                self._notify_runtime_fault(
+                    f"{self._run_id or 'run'}:{site}:{since}", reason,
+                    at=utc_now(), diagnostic=diagnostic,
+                )
+        elif recoverable_read or not notify:
             self._record_fault_diagnostic(reason, site=site,
                 stage=_failure_stage_label(exc),
                 cause_class=self._fault_cause_label(exc),
@@ -3475,13 +3574,21 @@ class ProductionBackend(GuiBackend):
             still_out = set(self._site_outages)
         for site in sites:
             if site not in still_out:
-                self._resolve_faults(site=site)
+                # A completed quotation proves generic INSO reads work; it is
+                # not evidence that the pre-purchase query recovered. After a
+                # restart the outage map is empty, so this is the path that used
+                # to settle the still-blocked procurement incident.
+                self._resolve_faults(
+                    site=site,
+                    skip_codes=(_PROCUREMENT_QUERY_FAULT,) if site == "INSO" else ())
 
-    def _resolve_faults(self, *, site=None, reason=None):
+    def _resolve_faults(self, *, site=None, reason=None, skip_codes=()):
         """Mark a recovered fault resolved and persist that evidence.
 
         The page must not show history as live, and a restart must not either:
         the same incident row that carries the diagnostic is settled here.
+        ``skip_codes`` narrows a site-wide recovery to the faults it actually
+        disproved, so one operation's success never closes another's incident.
         """
 
         settled = []
@@ -3489,7 +3596,8 @@ class ProductionBackend(GuiBackend):
             updated, changed = [], False
             for item in self._faults:
                 match = (reason is not None and item.code == reason) or (
-                    reason is None and site is not None and item.site == site)
+                    reason is None and site is not None and item.site == site
+                    and item.code not in skip_codes)
                 if match and item.recovered_at is None:
                     item = replace(item, recovered_at=utc_now().isoformat(),
                                    phase="已恢复", next_retry_at=None)
@@ -3587,6 +3695,17 @@ class ProductionBackend(GuiBackend):
             known = {item.code for item in self._faults}
             restored = tuple(item for item in historical if item.code not in known)
             self._faults = self._faults + restored[:12 - len(self._faults)] if restored else self._faults
+            # Restore the pre-purchase query clock from its own unresolved
+            # incident, so a restart neither resets the 45-minute notice nor
+            # silently cancels a notice that was already waiting to send.
+            for item in historical:
+                if (item.code == "INSO_INQUIRY_QUERY_WAITING_RECOVERY" and item.first_seen
+                        and self._inquiry_query_blocked_at is None):
+                    try:
+                        self._inquiry_query_blocked_at = datetime.fromisoformat(item.first_seen)
+                    except (TypeError, ValueError):
+                        pass
+                    break
 
     def accept_market_fault(self, fault):
         """Original owner consumes immutable actor fault via existing stop path.
@@ -3875,7 +3994,7 @@ class ProductionBackend(GuiBackend):
                     historical.total_price if historical else None,
                     status,
                     historical.sources if historical else (),
-                    historical.remark if historical else (item.last_error or ""),
+                    historical.remark if historical else _operator_remark(item.last_error),
                     self._run_id or "",
                     historical.importance if historical else item.importance_raw,
                     historical.processed_at if historical else None,
@@ -4252,12 +4371,19 @@ class ProductionBackend(GuiBackend):
                     "action": f"请在原Chrome完成已确认的{manual_site}登录或人工验证；不要重复提交采购。",
                     "uncertainty": "相关来源操作尚未恢复；不能据此推断任何订单已发送或失败。"}
         elif site and (reason.endswith(("WAITING_RECOVERY", "OUTAGE_THREE_HOURS")) or reason == "GOOGLE_READ_RETRY_EXHAUSTED"):
-            incident_key = f"program-blocked:{site}"
+            # The pre-purchase query has its own identity and its own clock: a
+            # later INSO read succeeding must not look like its recovery.
+            procurement_query = reason == "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+            incident_key = (f"program-blocked:{site}:procurement-query"
+                            if procurement_query else f"program-blocked:{site}")
             # How long *this* outage has lasted, from the moment the site first
             # failed. Cycle counts cannot stand in for it: inquiry and quotation
             # carry different cycle ids, so the same quarter hour can contribute
             # two occurrences and "three cycles" could mean twenty minutes.
-            blocked_since = self._site_fault_since.get(site) or at
+            blocked_since = ((self._inquiry_query_blocked_at
+                              or self._site_fault_since.get(site))
+                             if procurement_query
+                             else self._site_fault_since.get(site)) or at
             if site == "Browser/CDP":
                 # A stuck browser stops every browser task at once, so the
                 # affected business is the program, not one order. Gating this on
@@ -4272,7 +4398,7 @@ class ProductionBackend(GuiBackend):
                     "action": ("请关闭该 Chrome 的窗口（不必强杀进程，程序会自行重连），"
                                "不要更换浏览器配置或另开 Chrome；恢复后本轮会继续，不要重发采购。"),
                     "uncertainty": "浏览器通道本轮不可用；不能据此判断Google整体不可用，也未据此判定任何订单写入结果。"}
-            else:
+            elif reason != "INSO_INQUIRY_QUERY_WAITING_RECOVERY":
                 # Only a previously bound active task can establish affected business.
                 # Read failures are not evidence that Google as a whole is unavailable.
                 # RFQ-021-R4: the incident record itself is program-wide, but its
@@ -4292,20 +4418,22 @@ class ProductionBackend(GuiBackend):
                             "current_business": True, "verified": True, "uncertainty": "当前订单来源已在本轮核实；无法据此判断Google整站可用性",
                             "action": "请检查原程序的读取/授权提示，并核对受保护订单；不要重发采购。"}
                         break
-                if proof is None and site == "INSO":
-                    # An ERP outage blocks quotation as well as purchasing, and it is
-                    # news even when no purchase order happens to be waiting: on
-                    # 2026-11-25 the ERP page kept failing with nothing pending and
-                    # the Owner heard nothing at all.
-                    proof = {"incident_key": incident_key,
-                        "category": "resource_stop", "module": site, "business_module": "inquiry",
-                        "reason_code": "PROGRAM_OPERATION_BLOCKED",
-                        "original_event": incident_key,
-                        "blocked_since": blocked_since.isoformat(),
-                        "current_business": True, "verified": True,
-                        "action": ("请确认程序使用的 Chrome 能正常打开 ERP 页面并保持登录；"
-                                   "程序会自动重试，恢复后本轮继续，不要重发采购。"),
-                        "uncertainty": "ERP 页面/会话本轮不可用；不能据此判断任何订单写入成功或失败。"}
+            if proof is None and site == "INSO":
+                # Keep the established program-level incident when there is no
+                # verified per-order evidence, or the blocked action is a read.
+                proof = {"incident_key": incident_key,
+                    "category": "resource_stop", "module": site, "business_module": "inquiry",
+                    "reason_code": "PROGRAM_OPERATION_BLOCKED",
+                    "original_event": incident_key,
+                    "blocked_since": blocked_since.isoformat(),
+                    "procurement_query": procurement_query,
+                    "current_business": True, "verified": True,
+                    "action": ("请确认程序使用的 Chrome 能正常打开 ERP 页面并保持登录；"
+                               "程序会自动重试，恢复后本轮继续，不要重发采购。"),
+                    "uncertainty": (
+                        "采购前 ERP 查询重试耗尽，具体出错环节待核对；查询失败未触发提交。"
+                        if reason == "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+                        else "ERP 页面/会话本轮不可用；不能据此判断任何订单写入成功或失败。")}
             if proof is not None:
                 # Browser/CDP is a wait-only site: it is excluded from the
                 # three-hour escalation on purpose, so without this line it could
@@ -4438,7 +4566,13 @@ class ProductionBackend(GuiBackend):
                     or proof.get("reason_code") != "PROGRAM_OPERATION_BLOCKED"
                     or {r.address.strip().casefold() for r in command.recipients} != {"linan229@qq.com"}):
                 return "RESOURCE_EVENT_UNVERIFIED"
-            if proof["module"] not in self._site_outages:
+            if proof.get("procurement_query") is True:
+                # The durable incident and its original clock survive a restart,
+                # while the in-memory site map does not. Only the query's own
+                # successful run may clear this flag.
+                if self._inquiry_query_blocked_at is None:
+                    return "EVENT_NOT_CURRENT"
+            elif proof["module"] not in self._site_outages:
                 return "EVENT_NOT_CURRENT"
             since = proof.get("blocked_since")
             try:

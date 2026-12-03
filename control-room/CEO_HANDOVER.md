@@ -1,3 +1,28 @@
+# INSO LEO · RFQ-027 生产交接（2026-12-03）
+
+**当前权威结论：`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY`。**
+
+| 项 | 值 |
+|---|---|
+| 已安装 EXE | SHA256 `91e8048a322acba33e46f290d5cb9ef8f022c934d8ebcd3ae521c1a21b0b09f3`，2872 文件，清单 r5 `26946993…e823`，`VERIFY_RESULT = PASS` / `INSTALL_RESULT = PASS` |
+| 正在运行 | PID **16220**（GUI `--start-inquiry`）+ **24588**（watcher），起于 2026-12-03 09:36:52 |
+| 回退（整目录） | `dist\release-backups\RFQ-027-pre-switch2-20261203T013430Z`（EXE `e4a22ec1…`，DB `6947d295…`，`DB_VERIFY_RESULT = PASS`）；更早一版 `RFQ-027-pre-switch-20261203T012253Z`（EXE `0e8dcfe2…`） |
+| 回退（同目录） | `INSO_V1.7.exe.prev-20261203T013614Z` + `_internal.prev-20261203T013614Z` |
+| 未改动 | runtime Junction → `dist\INSO_V1.4\runtime`；`production.json` `65658fba…`；SQLite 台账；Chrome 9222（PID 11364）；`main` = V1.6 `d954e0a5`；`release/previous` |
+
+**本轮真实结果（Owner 逐笔触发，非脚本）：**
+
+- SHAHAB/149 `SRP4020FA-2R0M / BOURNS / 73` → ERP **BillID 6050405**，PENO `XJ-261203-152002`，09:52:43 `PURCHASE_RECORDED`。
+- SHAHAB/150 `T510X687K006AGA023 / KEMET / 20` → ERP **BillID 6050409**，PENO `XJ-261203-152006`，10:11:35 `PURCHASE_RECORDED`。
+- 两笔各只 1 次 `SAVE_DISPATCH_ARMED`、ERP 各 1 张单据（同型号精确查询 1 行、`complete/matched=true`）；Sheets 两行均「发给采购」；Google 写意图均 `SETTLED`；今日通知 0 封；未决写意图 0 条。
+- 调度：10:07:49 inquiry 5.281s、10:08:04 quotation 15.187s、10:08:22 tp 0.031s（旧版为 559.75–570s 失败）。
+
+**遗留（不阻断）**：目录内 11 组历史 `*.prev-*` 回退副本待单独立项清理；quotation 侧逐单 `QUOTE_AGE_*` / `QUOTE_INPUT_WRITE_FAILED` 属既有业务判定；RFQ-026 的两条 Owner 待办（11-18 遗留 `NOTIFICATION_UNKNOWN`、SHAHAB/115 隔离行）状态未变。
+
+详见[CEO 验收报告](RFQ-027/CEO_REPORT.md) · [执行记录](RFQ-027/EXECUTION_LOG.md) · [最终报告](RFQ-027/FINAL_REPORT.md)
+
+---
+
 # INSO LEO · RFQ-026 生产交接（2026-11-30）
 
 **当前权威结论：`TEMP_HYGIENE_REVIEW_PASS / V1_7_INSTALLED / PRODUCTION_RUNNING`。**

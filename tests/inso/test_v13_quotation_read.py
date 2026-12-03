@@ -76,6 +76,9 @@ class DisplayFrame(LowerFrame):
     def evaluate(self, expression, arg=None):
         if arg is None:
             return super().evaluate(expression)
+        if isinstance(arg, str):
+            # The search model is a string; the display capture passes a dict.
+            return super().evaluate(expression, arg)
         assert arg["columns"] == list(QUOTATION_COLUMNS)
         assert arg["ids"] == [r["id"] for r in self.pages[self.number-1]]
         return self.displays[self.number-1]

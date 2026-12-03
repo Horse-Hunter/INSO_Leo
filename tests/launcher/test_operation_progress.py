@@ -132,6 +132,133 @@ def test_safe_inso_read_exhaustion_remains_retryable_after_hours_and_does_not_bl
     assert not b._stop.is_set() and not runtime.module_plans()['inquiry'][2]
     assert runtime.claim_due_module()=='quotation'
 
+
+def test_inquiry_query_exhaustion_keeps_diagnostic_and_queues_one_durable_owner_notice(
+        tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from datetime import UTC, datetime, timedelta
+
+    from src.launcher import backend as launcher
+    from src.workflow.store import WorkflowStateStore
+    from src.workflow.v12_faults import FaultScope, V12Fault
+    from src.workflow.v12_store import V12Store, migrate_v12
+    from src.workflow.v13_integration import V13HoldStore
+    from tests.launcher.test_v16_backend import prepared
+
+    backend, runtime, clock = prepared(tmp_path, monkeypatch)
+    runtime.configure_modules(
+        {"inquiry": 900, "quotation": 900, "tp": 900}, timer=lambda: clock.tick)
+    start = datetime(2026, 12, 2, tzinfo=UTC)
+    monkeypatch.setattr(launcher, "utc_now", lambda: start + timedelta(seconds=clock.tick))
+    database = tmp_path / "workflow.sqlite3"
+    WorkflowStateStore(database)
+    migrate_v12(database, tmp_path / "backups", quiesce=nullcontext)
+    V13HoldStore(database).migrate()
+    backend._v12_store = V12Store(database)
+    backend._v13_ledger_ready = True
+    backend._module_execute = lambda _: (_ for _ in ()).throw(
+        V12Fault(FaultScope.GLOBAL_STOP, "INSO_QUERY_RETRIES_EXHAUSTED"))
+    try:
+        assert runtime.claim_due_module() == "inquiry"
+        backend._run_independent_job("inquiry")
+        assert backend._fault_diagnostics()[0].code == "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+        assert len(backend._v12_store.recent_fault_diagnostics()) == 1
+        assert not backend._stop.is_set()
+        assert runtime.claim_due_module() == "quotation"
+        runtime.complete_module("quotation")
+        assert runtime.claim_due_module() == "tp"
+        runtime.complete_module("tp")
+
+        clock.tick = 900
+        assert runtime.claim_due_module() == "inquiry"
+        backend._run_independent_job("inquiry")
+
+        command, = backend._v12_store.claim_due_notifications(
+            now=start + timedelta(minutes=15), scope="business")
+        assert command.inquiry_id is None and len(command.recipients) == 1
+        assert backend._review_current_mail(
+            command, start + timedelta(minutes=44)) == "CURRENT_REVIEW_PENDING"
+        assert backend._review_current_mail(command, start + timedelta(minutes=45)) is None
+        # RFQ-027: a quotation (or any other INSO read) succeeding is not proof
+        # that the pre-purchase history query recovered. It must neither clear
+        # the blockage nor cancel the notice that is now due.
+        backend._site_recovered("INSO")
+        assert backend._review_current_mail(command, start + timedelta(minutes=46)) is None
+        # Only the procurement query's own settled run proves recovery.
+        backend._inquiry_query_recovered()
+        assert backend._review_current_mail(
+            command, start + timedelta(minutes=46)) == "EVENT_NOT_CURRENT"
+    finally:
+        backend.shutdown()
+
+def test_purchase_query_blockage_survives_restart_without_a_duplicate_notice(
+        tmp_path, monkeypatch):
+    import sqlite3 as _sqlite3
+    from contextlib import nullcontext
+    from datetime import UTC, datetime, timedelta
+
+    from src.launcher import backend as launcher
+    from src.launcher.backend import ProductionBackend
+    from src.workflow.store import WorkflowStateStore
+    from src.workflow.v12_faults import FaultScope, V12Fault
+    from src.workflow.v12_store import V12Store, migrate_v12
+    from src.workflow.v13_integration import V13HoldStore
+    from tests.launcher.test_v16_backend import prepared
+
+    backend, runtime, clock = prepared(tmp_path, monkeypatch)
+    runtime.configure_modules(
+        {"inquiry": 900, "quotation": 900, "tp": 900}, timer=lambda: clock.tick)
+    start = datetime(2026, 12, 2, tzinfo=UTC)
+    monkeypatch.setattr(launcher, "utc_now", lambda: start + timedelta(seconds=clock.tick))
+    database = tmp_path / "workflow.sqlite3"
+    WorkflowStateStore(database)
+    migrate_v12(database, tmp_path / "backups", quiesce=nullcontext)
+    V13HoldStore(database).migrate()
+    backend._v12_store = V12Store(database)
+    backend._v13_ledger_ready = True
+    backend._module_execute = lambda _: (_ for _ in ()).throw(
+        V12Fault(FaultScope.GLOBAL_STOP, "INSO_QUERY_RETRIES_EXHAUSTED"))
+    try:
+        assert runtime.claim_due_module() == "inquiry"
+        backend._run_independent_job("inquiry")
+        command, = backend._v12_store.claim_due_notifications(
+            now=start + timedelta(minutes=15), scope="business")
+    finally:
+        backend.shutdown()
+
+    restarted = ProductionBackend(root=tmp_path)
+    restarted._v12_store = V12Store(database)
+    restarted._v13_ledger_ready = True
+    try:
+        restarted._hydrate_fault_diagnostics()
+        # The incident, not process memory, is the restart's evidence.
+        assert restarted._inquiry_query_blocked_at is not None
+        assert restarted._review_current_mail(
+            command, start + timedelta(minutes=44)) == "CURRENT_REVIEW_PENDING"
+        assert restarted._review_current_mail(
+            command, start + timedelta(minutes=45)) is None
+        # A completed quotation after the restart must clear only the generic
+        # INSO fault. The still-blocked procurement incident keeps its clock and
+        # its pending notice; the empty outage map is not recovery evidence.
+        generic = restarted._record_fault_diagnostic("INSO_WAITING_RECOVERY", site="INSO")
+        restarted._resolve_faults_after_success("quotation")
+        by_code = {fault.code: fault for fault in restarted._faults}
+        assert by_code[generic.code].recovered_at is not None
+        assert by_code[launcher._PROCUREMENT_QUERY_FAULT].recovered_at is None
+        assert restarted._review_current_mail(
+            command, start + timedelta(minutes=45)) is None
+        restarted._inquiry_query_recovered()
+        assert restarted._review_current_mail(
+            command, start + timedelta(minutes=46)) == "EVENT_NOT_CURRENT"
+        with _sqlite3.connect(database) as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM workflow_v12_notification_commands"
+                " WHERE command_id LIKE 'incident:%'").fetchone()[0]
+        assert count == 1
+    finally:
+        restarted.shutdown()
+
+
 @pytest.mark.parametrize('stop_kind',['stalled','authentication'])
 def test_original_smtp_owner_sends_verified_stop_while_poller_cleanup_is_not_drained(tmp_path,monkeypatch,stop_kind):
     import json

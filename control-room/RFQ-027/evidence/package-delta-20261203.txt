@@ -1,0 +1,15 @@
+RFQ-027 candidate package delta: 2876 -> 2872 files
+
+Compared: .tmp/RFQ-027-INSO_V1.7-artifact-manifest.sha256 (earlier 769e candidate, 2876)
+      vs  .tmp/RFQ-027-INSO_V1.7-artifact-manifest-r4.sha256 (final, 2872)
+
+Removed (exactly 4), all Microsoft API-set forwarder shims PyInstaller may drop
+depending on the host DLL set; none is a product module:
+  - _internal/api-ms-win-core-fibers-l1-1-0.dll
+  - _internal/api-ms-win-core-fibers-l1-1-1.dll
+  - _internal/api-ms-win-core-kernel32-legacy-l1-1-1.dll
+  - _internal/api-ms-win-core-sysinfo-l1-2-0.dll
+
+Added: none.
+Also changed: INSO_V1.7.exe and 40 API-set DLL hashes (rebuilt binary).
+The frozen --self-check passed before the artifact was accepted.
