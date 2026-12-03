@@ -185,3 +185,13 @@ R2 结论：根因与对照证据接受（`ROOT_CAUSE_ACCEPTED / READ_ADAPTER_EV
 - 调度：10:07:49 inquiry 5.281s、10:08:04 quotation 15.187s、10:08:22 tp 0.031s；三个模块每 15 分钟正常轮转（对比旧版 559.75–570s 失败）。
 - 现场：GUI 16220 / watcher 24588（候选 B），装机 EXE `91e8048a…`，Chrome 9222 仍 PID 11364，runtime junction、`production.json` `65658fba…` 未变。
 - 未晋升 `main`、未改 `release/previous`、未清理历史回退副本。
+
+## 10. 收尾与合入（2026-12-03 10:15–10:25）
+
+- 同步 CEO 审核：`129723d0`（`R5_TECHNICAL_REVIEW_PASS / TWO_TARGET_PURCHASES_VERIFIED_FROM_EXECUTOR_EVIDENCE / DEVELOP_INTEGRATION_PENDING`），已快进到本地分支并以只读方式复核其结论。
+- 源码/二进制对应：`28b8c6d2` 为 r5 构建提交（rebase 前旧哈希 `72be4112`）。rebase 只换父提交，`src` 树 `889c562f…`、`tests` 树 `0dce024e…` 逐字节相同；`git diff 28b8c6d2 HEAD -- src tests` 为空，即无源码晚于构建。r5 清单 EXE 行与装机哈希、`-VerifyInstalledOnly` 三方一致（`91e8048a…`）。
+- 报告修正：`CEO_REPORT.md` §8 证据索引改用 live 哈希（`28b8c6d2` / `bd8d57dd` / `67e42807` / `927ff2db` / `129723d0`）并写明 rebase 关系；同时补上「手动重跑 ≠ 自然新单自动采购」「零告警邮件 ≠ 投递已验证」两条措辞边界。
+- PR #12 合入检查：`MERGEABLE / CLEAN`；19 个文件（`src/inso`、`src/launcher`、`src/research`、`tests`、`control-room`），无二进制、无构建产物、无 `.tmp`；`develop` 是 PR HEAD 的祖先；仓库未配置 CI（无 checks）。
+- 合并：PR #12 → `develop`，merge commit **33e2bafa**（10:20:22 CST）。合并后 `develop:src` 树 = `889c562f…`，与 r5 构建树一致。
+- 未动：`main` = `d954e0a5`（V1.6）、`release/previous` = `d244241e`；生产进程 GUI 16220 / watcher 24588（起于 09:36:52）、装机 EXE `91e8048a…`、Chrome 9222 PID 11364 全部未变，**未重启**。
+- 任务结束，转入正常生产观察：下一笔自然到达且符合条件的新单按原流程自动处理，不另造测试单；自然新单的无人值守采购仍为**未观测**项。
