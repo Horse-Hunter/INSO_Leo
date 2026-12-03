@@ -98,5 +98,6 @@ quotation 仍有逐单 `QUOTE_AGE_*` / `UPDATE_RESULT_UNCONFIRMED`，属既有�
 - 测试（按 CEO 指令不重复全量）：`tests/inso + tests/launcher` 2108 passed；`test_v12_purchase_writer.py` 84 passed；定向四文件 128 passed；`tests/research/test_inso_history.py` 15 passed；`ruff` 全过。回归失败集合在改动前后逐条相同（34/34，nodeid 见 `evidence/regression-baseline-20261203.txt`），另 1 项为沙箱阻止 PowerShell 子进程，均与本次改动无关。
 - 独立 A/B 对照（CEO 要求，只读）：旧适配器 59.9s 超时、旧路径 404；新适配器 149/150 分别 1 行/共 1 条、0 行/共 0 条；人工原生键鼠操作结果逐项一致；旧页面路径为降级变体、无独立采购页。详见执行记录 §6。
 - 下游读取（R2 补查）：客户询价列表旧接口同为本 404 迁移，对账/保存基线的匹配器已改到新路径；真实页面实测 0 行与 1 行均 `complete/matched=true`，保存基线恢复可用。
+- 与 CEO 审核口径的差异：CEO 固定 `3f58a414` / 候选 r4 `e4a22ec1…`；r4 装机后首轮采购即暴露第三处迁移（粘贴页 302），按「材料性新缺陷」例外做了最小修复 `28b8c6d2` 并重建 r5。**r4 及更早候选不得再用于生产**，r5 为实际运行版本，已在报告中显式披露（[CEO_REPORT.md](CEO_REPORT.md) §0.1）。
 - **未决（已闭环）**：两笔已于 12-03 09:52 / 10:11 实际完成，ERP 单据 6050405 / 6050409，Sheets 均回写「发给采购」，台账 `SAVED`，今日误告警 0 封。可安装、可恢复真实采购已由真实结果验证，详见 [CEO_REPORT.md](CEO_REPORT.md)。
 - 遗留（不阻断）：目录内 11 组历史 `*.prev-*` 回退产物待单独立项清理；RFQ-026 两条 Owner 待办状态未变。
