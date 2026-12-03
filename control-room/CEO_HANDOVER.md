@@ -1,6 +1,8 @@
-# INSO LEO · RFQ-027 生产交接（2026-12-03）
+# INSO LEO · RFQ-027 生产交接（2026-12-03）— 已结束，转入观察
 
-**当前权威结论：`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY`。**
+**当前权威结论：`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY / MERGED_TO_DEVELOP`。**
+
+PR #12 已按正常检查合入 `develop`（merge commit **`33e2bafa`**，10:20 CST），`develop:src` 树 `889c562f…` 与 r5 构建树一致；`main` 仍 `d954e0a5`（V1.6），`release/previous` 仍 `d244241e`，均未动。生产未重启。下一笔自然到达且符合条件的新单按原流程自动处理；**自然新单的无人值守采购尚未观测**，其前不作「已自动恢复采购」结论；「零告警邮件」只证明无误报，不证明投递通道。
 
 | 项 | 值 |
 |---|---|
