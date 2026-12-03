@@ -86,3 +86,5 @@ Owner 要求由 Codex 独立完成，暂停交接。通过授权的桌面观察�
 - 22:07:08 定时询价按 21:52:08 完成后的 900 秒启动，22:07:12 完成。22:07:36–22:08:01 报价完成（期间个别行 `QUOTE_INPUT_WRITE_FAILED`），22:08:01 TP 完成。首组完整定时轮排除了本窗口内的调度停滞。
 - 22:07:57.006–22:07:57.054 报价过程中，前台从 Explorer 切入 Chrome 主窗口、同 Chrome 进程的第二 HWND，再返回 Chrome 主窗口。安静期同两版后台建页对照均未复现；这次前台切换发生在非 Google 分类目标创建后约 11 秒、关闭前约 4.5 秒。主选中标签页在该定时轮缺有效采样，Google 分类监听未发现 Google 登录或 Docs 新页面，无法归因为登录。Chrome 前台场景的主动对照在前置条件退回最小化时中止，未创建页。现场试装焦点验收未通过，触发具体命令 UNKNOWN。装机候选继续运行。待 CEO 复核试装证据和脱敏诊断源码。
 - 本地证据：`.tmp/focus-monitor-rfq028-trial-20261203-214849.jsonl`、`.tmp/rfq028-selection-after-stop-20261203-214344.jsonl`、`.tmp/rfq028-trial-cdp-routes.jsonl`、`.tmp/rfq028-local-ab-restored.jsonl`。GitHub 仅同步脱敏摘要和源码，原始运行日志未上传。
+
+- 22:10:55–22:10:56，原 Chrome 自然位于 Windows 前台、有一个现存可见标签页。补做 r5 与候选的同桌面合成对照各一轮。现存页只读检查 `document.visibilityState` 为 `visible`，两版合成页操作时均为 `hidden`，均成功执行自建页输入和 iframe 填写并清理，WinEvent 无前台切换，CDP 各记录一次创建和回收。本轮没有记录用户输入，未验证具体键鼠操作是否同时发生。已覆盖原 Chrome 非最小化且已有选中标签页的技术场景；该对照无法否定 22:07 定时报价的实际切换。原始证据 `.tmp/rfq028-live-visible-tab.jsonl`。
