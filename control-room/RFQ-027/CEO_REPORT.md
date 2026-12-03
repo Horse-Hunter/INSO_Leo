@@ -11,6 +11,8 @@
 
 候选已就地装入 V1.7，`SHAHAB/149` 与 `SHAHAB/150` 均按既有业务流程完成查重、草稿、保存、ERP 对账与 Sheets 回写，**ERP 各生成一张单据，无重复、无漏发**；inquiry / quotation / tp 恢复正常调度；今日未产生任何误告警邮件。V1.7 保持生产试运行，未晋升 `main`，`release/previous` 未动。
 
+两点措辞边界：这两笔是 **Owner 逐笔手动重跑**完成的，不是自然到达新单的无人值守采购——后者仍属观察项，尚未观测；「零告警邮件」只证明没有误报，不证明告警通道能投递。此外两笔是**已发出的采购询价**，不等于实物发货。
+
 ---
 
 ## 0.1 需知悉：与 CEO 审核口径的差异
@@ -141,10 +143,25 @@ ERP 于 2026-12-02 迁移了接口与页面路由，前两处已由 R2 审核接
 
 ---
 
-## 8. 证据索引
+## 8. 证据索引与源码/二进制对应关系
 
-- 执行记录：[EXECUTION_LOG.md](EXECUTION_LOG.md)（§6 只读 A/B 对照、§8 安装与恢复）
+- 执行记录：[EXECUTION_LOG.md](EXECUTION_LOG.md)（§6 只读 A/B 对照、§8 安装与恢复、§9 两笔闭环）
 - 包差异：`evidence/package-delta-20261203.txt`（2876→2872 = 4 个 Microsoft API-set 转发 DLL，无新增）
 - 回归基线：`evidence/regression-baseline-20261203.txt`
-- 审核结论：[REVIEW.md](REVIEW.md)
-- 源码：`codex/rfq-027-inso-query-alerts`，`3f58a414` → `72be4112`（粘贴入口）→ `09fc2a6d`（安装记录）
+- 审核结论：[REVIEW.md](REVIEW.md)（R1 / R2 / final review / `129723d0` 生产验收）
+
+**源码与 r5 二进制的对应关系（rebase 后哈希）**
+
+| 环节 | 提交 |
+|---|---|
+| CEO 固定源码 / 候选 r4 | `3f58a414` → r4 `e4a22ec1…` |
+| 粘贴入口最小修复（r5 构建提交） | `28b8c6d2` |
+| 安装与状态记录 | `bd8d57dd` |
+| CEO 验收报告 + 交接同步 | `67e42807` |
+| r4→r5 偏差披露 | `927ff2db` |
+| CEO 生产验收 | `129723d0` |
+
+- `28b8c6d2` 是 r5 的构建提交。rebase 前同一提交的旧哈希为 `72be4112`（`09fc2a6d`→`bd8d57dd`、`04fa8de9`→`67e42807`）；rebase 只换了父提交，**内容未变**：`src` 树 `889c562f344a8064f30b80b7ec7a916b2c2df80a`、`tests` 树 `0dce024ed34415146de36f006495bb1efa9f2206` 在 rebase 前后逐字节相同。
+- `28b8c6d2` 之后的所有提交只改 `control-room/` 文档，`git diff 28b8c6d2 HEAD -- src tests` 为空，因此**没有任何源码改动晚于 r5 构建**。
+- r5 清单中 EXE 行：`91e8048a322acba33e46f290d5cb9ef8f022c934d8ebcd3ae521c1a21b0b09f3  INSO_V1.7.exe`，与装机哈希、`-VerifyInstalledOnly` 结果三方一致。
+- **补充说明**：149/150 是 Owner 逐笔手动重跑完成的，**不等同于**自然到达的新单被自动采购；自然到达新单的自动处理仍是观察项，尚未观测到。本轮「零告警邮件」只证明没有误报，不证明告警通道能投递。
