@@ -1,6 +1,6 @@
-# RFQ-027 · ERP 迁移修复 + 两笔真实采购（2026-12-03）
+# RFQ-027 · ERP 迁移修复 + 两笔真实采购（2026-12-03）— 已结束
 
-当前状态 **`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY`**。ERP 于 12-02 迁移的三处接口/路由已全部修好（查重选择接口、客户询价列表接口、表单粘贴页 `/product/Import`；服务端建单页 `/YeWuXJ/Import` 仍显式禁止）。候选 r5 就地装入 V1.7：EXE `91e8048a…b09f3`，清单 r5 `26946993…e823`，2872 项 `VERIFY_RESULT = PASS`。Owner 逐笔触发后，SHAHAB/149 → ERP 单据 **6050405**（`XJ-261203-152002`）、SHAHAB/150 → **6050409**（`XJ-261203-152006`），ERP 各 1 张无重复，Sheets 两行均回写「发给采购」，台账 `SAVED`，今日误告警 0 封；inquiry 由 570s 失败降为 5.28s 成功。`main` 仍 V1.6，`release/previous` 未动。[CEO 验收报告](RFQ-027/CEO_REPORT.md) · [执行记录](RFQ-027/EXECUTION_LOG.md) · [最终报告](RFQ-027/FINAL_REPORT.md)
+当前状态 **`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY / MERGED_TO_DEVELOP`**。ERP 于 12-02 迁移的三处接口/路由已全部修好（查重选择接口、客户询价列表接口、表单粘贴页 `/product/Import`；服务端建单页 `/YeWuXJ/Import` 仍显式禁止）。候选 r5 就地装入 V1.7：EXE `91e8048a…b09f3`，清单 r5 `26946993…e823`，2872 项 `VERIFY_RESULT = PASS`。Owner 逐笔触发后，SHAHAB/149 → ERP 单据 **6050405**（`XJ-261203-152002`）、SHAHAB/150 → **6050409**（`XJ-261203-152006`），ERP 各 1 张无重复，Sheets 两行均回写「发给采购」，台账 `SAVED`，今日误告警 0 封；inquiry 由 570s 失败降为 5.28s 成功。**PR #12 已按正常检查合入 develop（`33e2bafa`）**，`develop:src` 树与 r5 构建树一致。`main` 仍 V1.6，`release/previous` 未动，生产未重启。任务转入正常生产观察：自然到达的新单按原流程自动处理，未观测前的无人值守采购不作结论。[CEO 验收报告](RFQ-027/CEO_REPORT.md) · [执行记录](RFQ-027/EXECUTION_LOG.md) · [最终报告](RFQ-027/FINAL_REPORT.md)
 
 ---
 
