@@ -1,6 +1,7 @@
-# RFQ-027 | 执行报告（CEO R2 整改）
+# RFQ-027 | 执行报告（最终：已安装并完成两笔真实采购）
 
-日期：2026-12-02（北京时间）。执行人：LEO229\Leo。分支：`codex/rfq-027-inso-query-alerts`。
+日期：2026-12-03（北京时间）。执行人：LEO229\Leo。分支：`codex/rfq-027-inso-query-alerts`。
+状态：`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY`。CEO 验收报告见 [CEO_REPORT.md](CEO_REPORT.md)。
 
 ## 1. ERP 查重失败的真实根因
 
@@ -25,7 +26,9 @@
 
 ## 2. 两笔采购单是否实际发送
 
-**均未发送，也未产生任何外部写入。** 核实结果：
+**安装前：均未发送、无任何外部写入。安装并经 Owner 逐笔触发后：均已按流程发出，ERP 各一张单据，无重复。**
+
+安装前核实（12-03 08:59）：
 
 | 项目 | SHAHAB/149 | SHAHAB/150 |
 |---|---|---|
@@ -34,9 +37,19 @@
 | 查重结论（真实 Reader） | `CONFIRMED / repeated=false` | `CONFIRMED / repeated=false` |
 | ERP 采购单据 | 无 | 无 |
 | 本地 purchase_state / write_intent | 无 / 无 | 无 / 无 |
-| 实际发送 | 否 | 否 |
 
 原因：装机 EXE 构建于 11-29，早于 ERP 12-02 改版，无任何版本能在旧契约下完成查重。**没有绕过查重，也没有把查询失败当成无重复记录。**
+
+安装后结果（12-03 09:51 / 10:10 逐笔重跑）：
+
+| 项目 | SHAHAB/149 | SHAHAB/150 |
+|---|---|---|
+| ERP BillID / PENO | **6050405** / `XJ-261203-152002` | **6050409** / `XJ-261203-152006` |
+| PEDate | 2026-12-03 09:56 | 2026-12-03 10:15 |
+| 同型号精确查询 | 1 行（`complete/matched = true`） | 1 行（同） |
+| purchase_state | `SAVED` / `PURCHASE_RECORDED` | 同 |
+| Sheets | 149 行 → **发给采购** | 150 行 → **发给采购** |
+| 通知 | 无 | 无 |
 
 ## 3. 是否有其他订单被阻塞
 
@@ -62,16 +75,28 @@
 
 ## 6. 当前生产调度是否恢复
 
-**否。** 生产仍是 11-29 的 EXE（旧契约）。12-02 18:02 起每一轮询价都在查重阶段推迟，至 12-03 08:27:47 仍为 559.75s；报价、TP 各自正常。未停机、未替换生产 EXE。
+**是。** 授权安装后（装机 `91e8048a…`），inquiry 由 559.75–570s 失败降为 **5.28s 成功**：
+
+| 时间 | 模块 | 耗时 |
+|---|---|---|
+| 09:36:56 | inquiry / quotation / tp | 8.5s / 5.5s / 0.03s |
+| 10:07:49 | inquiry | 5.28s |
+| 10:08:04 | quotation | 15.19s |
+| 10:08:22 | tp | 0.03s |
+
+quotation 仍有逐单 `QUOTE_AGE_*` / `UPDATE_RESULT_UNCONFIRMED`，属既有业务判定，不停机、不影响采购。详见 [CEO_REPORT.md](CEO_REPORT.md)。
 
 ## 7. 交付物与未决事项
 
 - 源码提交：见本分支最新提交（适配器 + 告警隔离 + 投影文案 + 回归测试）。
-- 构建：`build/windows-release-stage-1.7/dist/INSO_V1.7/INSO_V1.7.exe`
-  - SHA256 `e4a22ec174931ffe359e8df6c8ef384ae2f07f8b83d6b5caf3b442a5431ae807`
-  - 2872 个文件；清单 `.tmp/RFQ-027-INSO_V1.7-artifact-manifest-r3.sha256`（SHA256 `dcf163ee…d1a2`）；`VERIFY_RESULT = PASS`（缺失/不符/多余均为 0）；`--self-check` 通过。
+- 已安装构建：`dist\INSO_V1.7\INSO_V1.7.exe`
+  - SHA256 `91e8048a322acba33e46f290d5cb9ef8f022c934d8ebcd3ae521c1a21b0b09f3`
+  - 2872 个文件；清单 `.tmp/RFQ-027-INSO_V1.7-artifact-manifest-r5.sha256`（SHA256 `26946993b8dcda0cd21d4e11175d07bba53b9b0f158c23aa4cdc80bf2793e823`）；`VERIFY_RESULT = PASS`（缺失/不符/多余均为 0）；`INSTALL_RESULT = PASS`；`--self-check` 通过。
+  - `r4 → r5` 仅新增粘贴入口修复：`PASTE_ENTRY_PATHS = ("/product/Import", "/skins/etaoerp/product/Import.aspx")`，并显式拒绝 `/YeWuXJ/Import`。
   - 2876→2872 的差异是 4 个 Microsoft API-set 转发 DLL（`api-ms-win-core-fibers-*`、`kernel32-legacy`、`sysinfo`），无新增文件；见 `evidence/package-delta-20261203.txt`。
-- 测试：`tests/inso + tests/launcher` 2108 passed；`tests/research/test_inso_history.py` 15 passed；定向 102 passed；`ruff` 全过。回归失败集合在改动前后逐条相同（34/34，nodeid 见 `evidence/regression-baseline-20261203.txt`），另 1 项为沙箱阻止 PowerShell 子进程，均与本次改动无关。
+  - 口径说明：2872 是**清单产品文件数**；目录递归计数为 34,468，差额是 11 组历史 `*.prev-*` 回退副本。
+- 测试（按 CEO 指令不重复全量）：`tests/inso + tests/launcher` 2108 passed；`test_v12_purchase_writer.py` 84 passed；定向四文件 128 passed；`tests/research/test_inso_history.py` 15 passed；`ruff` 全过。回归失败集合在改动前后逐条相同（34/34，nodeid 见 `evidence/regression-baseline-20261203.txt`），另 1 项为沙箱阻止 PowerShell 子进程，均与本次改动无关。
 - 独立 A/B 对照（CEO 要求，只读）：旧适配器 59.9s 超时、旧路径 404；新适配器 149/150 分别 1 行/共 1 条、0 行/共 0 条；人工原生键鼠操作结果逐项一致；旧页面路径为降级变体、无独立采购页。详见执行记录 §6。
 - 下游读取（R2 补查）：客户询价列表旧接口同为本 404 迁移，对账/保存基线的匹配器已改到新路径；真实页面实测 0 行与 1 行均 `complete/matched=true`，保存基线恢复可用。
-- **未决**：两笔采购要真正发出，必须让修复后的代码进入生产。当前未获安装授权，未覆盖生产 EXE。授权后可安装本候选，第 149、150 行会在下一轮询价按原流程完成查重、采购、ERP 对账与 Sheets 回写；是否真正发出以 ERP 回执与 Sheets 回写为准，不在安装前作保证。
+- **未决（已闭环）**：两笔已于 12-03 09:52 / 10:11 实际完成，ERP 单据 6050405 / 6050409，Sheets 均回写「发给采购」，台账 `SAVED`，今日误告警 0 封。可安装、可恢复真实采购已由真实结果验证，详见 [CEO_REPORT.md](CEO_REPORT.md)。
+- 遗留（不阻断）：目录内 11 组历史 `*.prev-*` 回退产物待单独立项清理；RFQ-026 两条 Owner 待办状态未变。

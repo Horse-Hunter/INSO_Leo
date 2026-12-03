@@ -159,3 +159,29 @@ R2 结论：根因与对照证据接受（`ROOT_CAUSE_ACCEPTED / READ_ADAPTER_EV
 - 候选 B 启动于 09:36:52（GUI 16220 / 观察 24588）。09:36:56 周期：inquiry 8.5s、quotation 5.5s、tp 0.03s，调度正常；两笔因持久状态（149 MANUAL_REVIEW、150 COMPLETED）不会被自动重取。
 - 实时 Sheets（独立服务账号只读）：SHAHAB 149/150 均为 `未发`。ERP 无两笔单据，无派发事件。
 - 待办：程序的唯一单笔重跑入口是任务中心右键菜单「重跑采购流程」，需人工点两次；完成后复核 ERP 回执、Sheets 回写与台账。
+
+## 9. 两笔真实采购闭环（2026-12-03 09:51–10:15）
+
+入口：Owner 在任务中心逐行右键「重跑采购流程」（程序唯一受支持的单笔重跑入口；GUI 坐标受 DPI/遮挡影响，助手未用脚本盲点，避免误命中「安全停止」或其它订单）。两次均先写 `HUMAN_RESOLUTION_RECORDED` 再起 `DUPLICATE_CHECK_STARTED`。
+
+| | SHAHAB/149 | SHAHAB/150 |
+|---|---|---|
+| 重跑起 | 09:51:31 | 10:10:40 |
+| 查重 | `DUPLICATE_CHECK_CONFIRMED` | `DUPLICATE_CHECK_CONFIRMED` |
+| 派发 | `SAVE_DISPATCH_ARMED` 09:52:36（仅 1 次） | `SAVE_DISPATCH_ARMED` 10:11:29（仅 1 次） |
+| 对账 | `RECONCILIATION_CONFIRMED_SAVED` 09:52:43 | `RECONCILIATION_CONFIRMED_SAVED` 10:11:35 |
+| 落账 | `PURCHASE_DATA_SAVED` 09:52:43 | `PURCHASE_DATA_SAVED` 10:11:35 |
+| ERP BillID / PENO | **6050405** / `XJ-261203-152002` | **6050409** / `XJ-261203-152006` |
+| PEDate | 2026-12-03 09:56 | 2026-12-03 10:15 |
+| ERP 同型号精确查询 | 1 行，`complete/matched = true` | 1 行，`complete/matched = true` |
+| Sheets 回写 | 第 149 行 → 发给采购 | 第 150 行 → 发给采购 |
+| Google 写意图 | `wi_dc127b0c…` SETTLED 09:52:45 | `wi_5440e4ac…` SETTLED 10:11:37 |
+| 告警 | `PURCHASE_EXCEPTION` active=0 | 两条 `PURCHASE_EXCEPTION`（CONTROL_NOT_FOUND / SAVE_OUTCOME_UNKNOWN）均 active=0 |
+| 通知 | 无 | 无 |
+
+- 对账判据（只读 ERP）：目标型号精确查询返回的新增行、`BillID` 不在提交前基线、`PEDate` 与提交时间在 30 分钟容差内、型号 `mpn_matches`。不满足即 `RECONCILIATION_UNREADABLE`，不会写 `SAVED`。
+- 重复发送核对：两笔各仅 1 次派发事件、ERP 各 1 张单据；历史 `UNKNOWN` 单未重试、未补发。
+- 台账：`workflow_write_intents` 未决 0 条；今日 `notification_commands` 0 条。
+- 调度：10:07:49 inquiry 5.281s、10:08:04 quotation 15.187s、10:08:22 tp 0.031s；三个模块每 15 分钟正常轮转（对比旧版 559.75–570s 失败）。
+- 现场：GUI 16220 / watcher 24588（候选 B），装机 EXE `91e8048a…`，Chrome 9222 仍 PID 11364，runtime junction、`production.json` `65658fba…` 未变。
+- 未晋升 `main`、未改 `release/previous`、未清理历史回退副本。
