@@ -625,13 +625,14 @@ class PlaywrightProcurementHistoryPage:
         # layout box before serializing the form. Since the 2026-12-02 rebuild the
         # visible box no longer writes back, so filling only the layout left the
         # model empty, the list unfiltered and the tab querying another row's
-        # MPN. Set the model the page actually reads, then prove both agree.
+        # MPN. Set both fields in the DOM without moving focus into the layout input.
         field = frame.locator("#DetailFieldValue_layout")
-        bounded_browser_call(field, 'fill', target_mpn, timeout=self._timeout_ms)
+        bounded_browser_call(field, 'wait_for', state="visible", timeout=remaining_ms())
         state = bounded_browser_call(frame, 'evaluate', """target => {
             const model = document.querySelector('#DetailFieldValue');
             const layout = document.querySelector('#DetailFieldValue_layout');
-            if (!model || !layout) return null;
+            if (!(model instanceof HTMLInputElement) || !(layout instanceof HTMLInputElement)
+                || layout.disabled || layout.readOnly) return null;
             model.value = target;
             layout.value = target;
             model.dispatchEvent(new Event('input', {bubbles: true}));

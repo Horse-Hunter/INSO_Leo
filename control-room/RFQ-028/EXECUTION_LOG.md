@@ -88,3 +88,13 @@ Owner 要求由 Codex 独立完成，暂停交接。通过授权的桌面观察�
 - 本地证据：`.tmp/focus-monitor-rfq028-trial-20261203-214849.jsonl`、`.tmp/rfq028-selection-after-stop-20261203-214344.jsonl`、`.tmp/rfq028-trial-cdp-routes.jsonl`、`.tmp/rfq028-local-ab-restored.jsonl`。GitHub 仅同步脱敏摘要和源码，原始运行日志未上传。
 
 - 22:10:55–22:10:56，原 Chrome 自然位于 Windows 前台、有一个现存可见标签页。补做 r5 与候选的同桌面合成对照各一轮。现存页只读检查 `document.visibilityState` 为 `visible`，两版合成页操作时均为 `hidden`，均成功执行自建页输入和 iframe 填写并清理，WinEvent 无前台切换，CDP 各记录一次创建和回收。本轮没有记录用户输入，未验证具体键鼠操作是否同时发生。已覆盖原 Chrome 非最小化且已有选中标签页的技术场景；该对照无法否定 22:07 定时报价的实际切换。原始证据 `.tmp/rfq028-live-visible-tab.jsonl`。
+
+## 11. 前台问题再核实 · 2026-12-04 CST
+
+- 线上候选仍为上一节的冻结版本，装机报价、TP、询价持续有定时完成记录。22:49:51 起在原 Windows 桌面与 9222 被动采集，增加窗口类、窗口所有者、根 HWND 及原生窗口显示信号。只记录进程名、窗口元数据与脱敏目标分类。
+- 对照确认生产 `_v13_browser` 使用 `acquire_cdp_browser` 的默认连接参数，装机 Playwright 会在默认上下文打开 CDP 焦点模拟。前次合成对照使用 `no_defaults=True`，跳过此行为。22:52 在自建页验证，开启焦点模拟使 `document.hasFocus()` 由 false 变 true、`visibilityState` 由 hidden 变 visible，Win32 前台 HWND 保持。22:53 在自建页分别开关焦点模拟，合成 DOM alert 均被 CDP 接到并关闭，Win32 前台保持；关模拟时原生 Playwright 点击曾在稳定性检查超时。由此仅证明对照参数差异和直接切换的兼容性风险，未证明焦点模拟造成实际 Windows 抢前台。
+- 两个合成探测均仅操作并清理自建标签页。继续定位实际窗口类型和相邻报价步骤；没有变更正在运行的候选。
+
+- 23:02:27–23:02:54 自然报价轮再次复现。生产 Chrome 在 23:02:49.715 从最小化恢复至前台，23:02:49.751 一个归属原 Chrome 主窗的 `Chrome_WidgetWin_1` 子窗口短暂取得前台，.766 回到 Chrome 主窗。23:02:37–54 的唯一新增页面导航至 INSO ERP，附近未识别到 Google 登录或表格页面。报价、TP、询价均完成。子窗口的具体内容和发起者仍未验证。
+- 找到并移除 ERP 下方查询中重复的原生 `fill()`，它明确把焦点移入型号字段。保留布局字段的可见检查、原生查询按钮、隐藏模型与可见布局值核对、分页和回包校验。原 9222 自建合成页面用相同焦点模拟设置对照，旧路径发出字段 `focusin`，新路径未发出，两者均设置并核对两字段及 input 事件。定向 181 项通过，Ruff 与 `git diff --check` 通过。此改动已在源码中移除一个可证聚焦动作，未经候选真实轮询验证能否消除整个 Windows 抢前台现象。
+- 原始本地证据 `.tmp/rfq028-native-window-20261204-224951.jsonl`、`.tmp/rfq028-native-window-route-20261204.jsonl`、`.tmp/rfq028-query-focus-compare.jsonl`。沿用同一 Chrome、登录和装机进程，未构建或安装本次修改。
