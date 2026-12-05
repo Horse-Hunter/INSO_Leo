@@ -1,3 +1,25 @@
+# INSO LEO · RFQ-028 生产交接（2026-12-05）— 已结束，转入自然观察
+
+**当前权威结论：`PASS_WITH_OBSERVATION / INSTALLED_TRIAL_RETAIN`。** CEO 接受已观察到的报价离页确认抢焦点根因、最终修复和真实自然轮。全部受审修复经 [PR #14](https://github.com/Horse-Hunter/INSO_Leo/pull/14) 集成至 `develop`，生产继续使用当前装机版。
+
+| 项 | 核验结果 |
+|---|---|
+| 已安装 V1.7 EXE | SHA256 `27bcbd110eecbb0c67e6fb0bee16e55f325dbba7ea152847507c88838e546dd9`；清单 SHA256 `3e1ca0af6b900efb685472cb357712063514b5a7633713d0c2497bd6f86a7078`；装机 2,876 项复核匹配 |
+| 源码对应 | 最终功能提交 `e0147b0022e27632a75844ad1da158f035e18ce0`，`src` 树 `a55cf057545185e35e9390cddce8547c8ac8ef99`；装机与留存候选 EXE 同哈希，装机内 135 个打包源码模块与该提交编译结果逐一匹配 |
+| 进程 | GUI PID 24396、观察器 PID 19796，12 月 5 日 11:22:10 CST 启动；沿用 Chrome 9222（PID 11364） |
+| 受保护指针 | `main` 为 V1.6 `d954e0a5`，`release/previous` 为 `d244241e`，状态 `NOT_VERIFIED` |
+| 回退快照 | `dist/release-backups/RFQ-028-fresh-quote-pre-switch-20261205T031605Z`；上一个 EXE `9cdad2a5` 已出现同一焦点问题，使用前需另行评估。历史备份保留 |
+
+旧 ERP 只读页在下笔报价登录核验时被复用，离页确认弹窗抢前台。11:14 生产弹窗及受控复现的窗口归属、类、样式和脱敏标题一致。最终版确认归属并回收已完成的旧页，再在同一 Chrome 会话建新后台页，继续逐笔核验登录、菜单和身份。
+
+已接受的焦点现场证据截止 **12 月 5 日 11:38:14 CST**。11:22 启动轮及 11:37:24–11:38:14 自然轮均完成询价、报价和 TP，Edge 始终在前台、Chrome 最小化，零前台或选中标签变化。最终 490 项定向回归为既有证据。试装由 Owner 授权并早于该轮 CEO 最终审核，仅适用于本次试装。
+
+**剩余观察**：用户实际操作 Chrome 其他标签页时的自然轮、长时间运行及符合条件的自然新单。Google 登录挑战原因仍为 `UNKNOWN`，交付范围为脱敏诊断。既有单行报价输入写入告警仍待处置。
+
+[CEO 审核](RFQ-028/REVIEW.md) · [执行记录](RFQ-028/EXECUTION_LOG.md) · [交付报告](RFQ-028/FINAL_REPORT.md)
+
+---
+
 # INSO LEO · RFQ-027 生产交接（2026-12-03）— 已结束，转入观察
 
 **当前权威结论：`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY / MERGED_TO_DEVELOP`。**

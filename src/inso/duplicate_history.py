@@ -625,13 +625,14 @@ class PlaywrightProcurementHistoryPage:
         # layout box before serializing the form. Since the 2026-12-02 rebuild the
         # visible box no longer writes back, so filling only the layout left the
         # model empty, the list unfiltered and the tab querying another row's
-        # MPN. Set the model the page actually reads, then prove both agree.
+        # MPN. Set both fields in the DOM without moving focus into the layout input.
         field = frame.locator("#DetailFieldValue_layout")
-        bounded_browser_call(field, 'fill', target_mpn, timeout=self._timeout_ms)
+        bounded_browser_call(field, 'wait_for', state="visible", timeout=remaining_ms())
         state = bounded_browser_call(frame, 'evaluate', """target => {
             const model = document.querySelector('#DetailFieldValue');
             const layout = document.querySelector('#DetailFieldValue_layout');
-            if (!model || !layout) return null;
+            if (!(model instanceof HTMLInputElement) || !(layout instanceof HTMLInputElement)
+                || layout.disabled || layout.readOnly) return null;
             model.value = target;
             layout.value = target;
             model.dispatchEvent(new Event('input', {bubbles: true}));
@@ -641,7 +642,23 @@ class PlaywrightProcurementHistoryPage:
         if (not isinstance(state, dict) or state.get("model") != target_mpn
                 or state.get("layout") != target_mpn):
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
-        bounded_browser_call(frame.locator('#tab_b_li2 > a'), 'click', timeout=self._timeout_ms)
+        def click_read_control(selector):
+            control = frame.locator(selector)
+            bounded_browser_call(control, 'wait_for', state="visible", timeout=remaining_ms())
+            # These controls only select and page the history query. Dispatch
+            # the site's click handler without injecting a native mouse event.
+            clicked = bounded_browser_call(control, 'evaluate', """element => {
+                if (!(element instanceof HTMLElement) || !element.isConnected
+                    || !element.getClientRects().length
+                    || getComputedStyle(element).visibility !== 'visible'
+                    || element.closest(':disabled, [aria-disabled="true"], .layui-disabled')) return false;
+                element.click();
+                return true;
+            }""", timeout=remaining_ms())
+            if clicked is not True:
+                raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
+
+        click_read_control('#tab_b_li2 > a')
         if bounded_browser_call(frame, 'evaluate', "() => String(tab_b_id)") != "4":
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.HISTORY_LIST_UNAVAILABLE)
 
@@ -667,10 +684,8 @@ class PlaywrightProcurementHistoryPage:
             with owner.expect_response(
                 lambda response, number=page_number: matched(response, number), timeout=remaining_ms()
             ) as pending:
-                if page_number == 1:
-                    bounded_browser_call(frame.locator('#select_btns_layout'), 'click', timeout=remaining_ms())
-                else:
-                    bounded_browser_call(frame.locator('#tabs_b_panel_2 .layui-laypage-next:visible'), 'click', timeout=remaining_ms())
+                click_read_control('#select_btns_layout' if page_number == 1
+                                   else '#tabs_b_panel_2 .layui-laypage-next:visible')
             response = pending.value
             if response.status != 200:
                 raise InsoDuplicateHistoryError(DuplicateHistoryFailure.HISTORY_LIST_UNAVAILABLE)

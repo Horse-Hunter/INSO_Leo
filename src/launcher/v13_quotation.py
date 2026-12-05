@@ -9,8 +9,6 @@ from src.workflow.v12_faults import FaultScope, V12Fault
 
 from .inso_session import (
     InsoAuthenticationError,
-    InsoSessionGuard,
-    InsoSessionOutcome,
     attach_inso_research_session,
     authenticated_inso_shell_available,
 )
@@ -58,7 +56,7 @@ def settle_quotation_operations():
 
 
 def quotation_operations(*, browser_handle, login):
-    """One quotation tab across both worksheets, outside polls retain old behavior."""
+    """Share one quotation controller across the polling scope."""
     pool = _POLL_OPERATIONS.get()
     available = [operation for operation in pool or [] if not operation._protected]
     if available:
@@ -100,15 +98,22 @@ class V13QuotationOperations:
             if not self._retain or not self._released:
                 raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_OPERATION_NOT_CLOSED")
             try:
-                # Re-establish the known list through the existing login/menu guard.
-                # An invalid old lease is preserved, never navigated blindly.
                 page = self._session.operation_access().operation_page().page
             except SecurityViolation:
-                # The previous phase lost its menu/identity. Leave that page
-                # untouched and let the new phase take the ordinary fresh path.
+                # Do not close or navigate a page whose identity is uncertain.
                 self._session = None
             else:
-                return self._reopen(page, inquiry_id)
+                if page_owner(page) != "quotation-operation":
+                    self.preserve("INSO_OPERATION_NOT_CLOSED")
+                    raise PageTargetOwnershipError((ValueError("QUOTATION_OWNER_UNCONFIRMED"),))
+                # Navigating a used ERP tab back to login can trigger its
+                # iframe's beforeunload prompt. Return the finished read tab
+                # and let the normal fresh path prove authentication again.
+                try:
+                    self.reset()
+                except (SecurityViolation, V12Fault):
+                    self.preserve("INSO_OPERATION_NOT_CLOSED")
+                    raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_OPERATION_NOT_CLOSED") from None
         try:
             self._session = self._attach(
                 "http://127.0.0.1:9222", self._handle,
@@ -150,34 +155,6 @@ class V13QuotationOperations:
         if preserve:
             self.preserve()
         raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_AUTHENTICATION_REQUIRED") from None
-
-    def _reopen(self, page, inquiry_id):
-        try:
-            guard = InsoSessionGuard(login=self._login, context=lambda: page.context,
-                                     page=lambda: page)
-            status = guard.ensure_authenticated()
-            if status.outcome is InsoSessionOutcome.DEAD:
-                raise InsoAuthenticationError(status.reason_code)
-            self._session = self._attach(
-                "http://127.0.0.1:9222", self._handle,
-                cycle_id=inquiry_id, cycle_is_drained=lambda _: False,
-                operation_page=page, owns_operation_page=True,
-                preserve_operation_page_on_failure=True,
-            )
-            self._released = False
-            return self._session.operation_access()
-        except InsoAuthenticationError as exc:
-            self._session_failure(exc, preserve=True)
-        except SecurityViolation:
-            # The tab could not be re-proven as the verified shell. That is a page
-            # identity problem, not a login verdict, so drop the lease and take
-            # the ordinary fresh-page path open() already uses for a lost menu.
-            self._session = None
-            return self.open(inquiry_id)
-        except V12Fault:
-            raise
-        except Exception:  # noqa: BLE001 - shared acquisition failure, never no quotation
-            raise V12Fault(FaultScope.GLOBAL_STOP, "CDP_SESSION_UNAVAILABLE") from None
 
     def preserve(self, reason: str = "INSO_AUTHENTICATION_REQUIRED"):
         self._protected = True

@@ -264,8 +264,10 @@ def test_recovered_read_clears_the_temporary_state(tmp_path, monkeypatch):
     assert smtp.send_attempts == 0
 
 
-def test_genuine_google_access_fault_still_raises_one_accurate_fault(tmp_path, monkeypatch):
+def test_genuine_google_access_fault_still_raises_one_accurate_fault(tmp_path, monkeypatch, caplog):
     from datetime import timedelta
+
+    from src.launcher.fault_diagnostics import build_diagnostic
 
     backend, worker, smtp = harness(tmp_path, monkeypatch)
     faults = []
@@ -274,6 +276,12 @@ def test_genuine_google_access_fault_still_raises_one_accurate_fault(tmp_path, m
     assert backend._defer_website_poll(V12Fault(FaultScope.GLOBAL_STOP, "GOOGLE_AUTHENTICATION_REQUIRED"),
                                        timedelta(minutes=7))
     assert [call[0][1] for call in faults] == ["GOOGLE_WAITING_RECOVERY"]
+    fault_log = next(record for record in caplog.records
+                     if getattr(record, "runtime_reason", None) == "GOOGLE_WAITING_RECOVERY")
+    assert fault_log.runtime_trigger == "GOOGLE_AUTHENTICATION_REQUIRED"
+    diagnostic = build_diagnostic(faults[0][0][1], cause_class=faults[0][1]["cause_class"], deferred=True)
+    assert diagnostic.title == "Google 表格等待浏览器登录或授权"
+    assert "原 Chrome" in diagnostic.action
     worker.run_due(now=NOW)  # No bound order establishes affected business here.
     assert smtp.send_attempts == 0
 

@@ -758,7 +758,8 @@ def new_background_page(
     try:
         with context.expect_event("page", predicate=lambda page: page.url == initial_url,
                                   timeout=timeout_ms) as pending:
-            params = {"url": initial_url, "background": True}
+            # Keep both the user's selected tab and the OS foreground window.
+            params = {"url": initial_url, "background": True, "focus": False}
             # A windowless bootstrap has no existing tab/window to reuse.
             # Ask Chrome to create that first window minimized, rather than
             # creating a normal window and hiding it after a visible flash.

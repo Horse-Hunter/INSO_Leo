@@ -48,7 +48,8 @@ def setup(monkeypatch):
     monkeypatch.setattr(service,'sales_config',lambda *a:(config,{}))
     handle=SimpleNamespace(owned=False, browser=SimpleNamespace(contexts=[SimpleNamespace(pages=[])]),playwright=object(),disconnect=lambda:phases.append('detach'))
     monkeypatch.setattr(service,'acquire_cdp_browser',lambda *a:handle)
-    page=SimpleNamespace(bring_to_front=lambda:None, close=lambda:phases.append('close-blank'))
+    # Opening is explicit; preparation must never reclaim focus afterward.
+    page=SimpleNamespace(close=lambda:phases.append('close-blank'))
     monkeypatch.setattr(service,'new_background_page',lambda *a,**k:page)
     monkeypatch.setattr(service,'maximize_order_window',lambda *a:phases.append('maximize'))
     from src.order_mail import filled, inspection

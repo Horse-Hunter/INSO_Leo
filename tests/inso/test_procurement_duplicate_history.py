@@ -72,15 +72,21 @@ class LowerFrame:
                 frame.value = value
                 frame.calls.append(("fill", selector))
 
+            def wait_for(self, *, state, timeout):
+                assert state == "visible" and timeout > 0
+                frame.calls.append(("wait_for", selector))
+
             def input_value(self):
                 return "PartNo" if selector == "#DetailField_FenLan" else (
                     "2" if selector == "select" else frame.value
                 )
 
-            def click(self, **kwargs):
-                frame.calls.append(("click", selector))
+            def evaluate(self, expression, *, timeout):
+                assert "element.click()" in expression and timeout > 0
+                frame.calls.append(("dom_click", selector))
                 if selector in ("#select_btns_layout", "#tabs_b_panel_2 .layui-laypage-next:visible"):
                     frame.number += 1
+                return True
 
             def inner_text(self):
                 return f"共 {frame.total} 条"
@@ -111,7 +117,9 @@ class LowerFrame:
             def __enter__(self):
                 return self
 
-            def __exit__(self, *args):
+            def __exit__(self, exc_type, *_):
+                if exc_type is not None:
+                    return
                 self.value = SimpleNamespace(
                     status=200,
                     url="https://yingsuo.alperp.cn/api/stock/support/selection"
@@ -127,17 +135,19 @@ def test_native_lower_query_reads_every_page_not_upper_query():
     frame = LowerFrame([[row(1), row(2)], [row(3)]], total=3)
     result = PlaywrightProcurementHistoryPage(frame).query_exact_response("MPN")
     assert len(result["rows"]) == 3
-    assert ("click", "#tab_b_li2 > a") in frame.calls
-    assert ("click", "#select_btns_layout") in frame.calls
-    assert ("click", "#select_btns") not in frame.calls
+    assert [selector for action, selector in frame.calls if action == "dom_click"] == [
+        "#tab_b_li2 > a", "#select_btns_layout", "#tabs_b_panel_2 .layui-laypage-next:visible",
+    ]
 
 
-def test_native_query_writes_the_hidden_search_model_the_erp_serializes():
+def test_native_query_sets_both_model_fields_without_focusing_the_layout_input():
     frame = LowerFrame([[row(1)]], total=1)
     PlaywrightProcurementHistoryPage(frame).query_exact_response("MPN")
     # Filling only the visible layout box left the model empty after the
     # 2026-12-02 rebuild, so the tab queried another row's MPN.
     assert frame.model_sets == ["MPN"]
+    assert ("wait_for", "#DetailFieldValue_layout") in frame.calls
+    assert ("fill", "#DetailFieldValue_layout") not in frame.calls
 
 
 def test_lower_render_uses_display_whitespace_without_altering_raw_model():
@@ -196,9 +206,17 @@ def test_lower_query_checks_row_identity_and_page_not_just_repeated_models():
 
 def test_lower_query_has_one_overall_deadline(monkeypatch):
     import src.inso.duplicate_history as history
-    clock = iter([0, 0, 0, 6])
-    monkeypatch.setattr(history, "monotonic", lambda: next(clock))
+    now = 0
+    monkeypatch.setattr(history, "monotonic", lambda: now)
     frame = LowerFrame([[row(1), row(2)], [row(3)]], total=3)
+    render = frame.wait_for_function
+
+    def finish_first_page(*args, **kwargs):
+        nonlocal now
+        render(*args, **kwargs)
+        now = 6
+
+    frame.wait_for_function = finish_first_page
     with pytest.raises(InsoDuplicateHistoryError):
         PlaywrightProcurementHistoryPage(frame, timeout_ms=5000).query_exact_response("MPN")
 

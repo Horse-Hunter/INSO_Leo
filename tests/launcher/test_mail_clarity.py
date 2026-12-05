@@ -66,6 +66,12 @@ def test_safe_runtime_log_contains_closed_reason_class_only():
     assert _SafeRuntimeLogFilter().filter(record)
     assert record.getMessage() == "runtime fault reason=SHEETS_READ_UNAVAILABLE cause=TimeoutError"
     assert "SECRET" not in record.getMessage()
+    record.runtime_trigger = "GOOGLE_AUTHENTICATION_REQUIRED"
+    assert _SafeRuntimeLogFilter().filter(record)
+    assert record.getMessage().endswith("trigger=GOOGLE_AUTHENTICATION_REQUIRED")
+    record.runtime_trigger = "private https://example.test/"
+    assert _SafeRuntimeLogFilter().filter(record)
+    assert record.getMessage() == "runtime fault reason=SHEETS_READ_UNAVAILABLE cause=TimeoutError"
     record.runtime_reason = "SECRET with spaces https://private"
     assert _SafeRuntimeLogFilter().filter(record)
     assert record.getMessage() == "launcher event (WARNING)"

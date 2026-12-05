@@ -5,6 +5,7 @@ import pytest
 from src.inso.session import BrowserOwnership
 from src.launcher.browser_bootstrap import BrowserHandle
 from src.launcher.v13_quotation import V13QuotationOperations
+from src.research.cdp_pages import PageTargetOwnershipError
 from src.workflow.v12_faults import FaultScope, V12Fault
 from tests.inso.test_v12_session import make_lease
 from tests.launcher.test_inso_session import (
@@ -173,7 +174,7 @@ def retained_browser():
     return BrowserHandle(owned=False, browser=browser, playwright=FakePlaywright(browser)), context
 
 
-def test_poll_two_worksheets_reuse_page_with_real_menu_reproof_then_next_poll_fresh(retained_browser):
+def test_poll_two_worksheets_close_finished_tab_and_prove_each_on_fresh_tab(retained_browser):
     from src.launcher.v13_quotation import (
         quotation_operation_scope,
         quotation_operations,
@@ -186,16 +187,58 @@ def test_poll_two_worksheets_reuse_page_with_real_menu_reproof_then_next_poll_fr
         first.close()
         second = quotation_operations(browser_handle=handle, login=_Login())
         assert second is first
-        assert second.open('SHAHAB-order').operation_page().page is page
+        before = list(page.gotos)
+        second_page = second.open('SHAHAB-order').operation_page().page
+        assert second_page is not page
+        assert page.closed and page.menu_clicks == 1 and page.gotos == before
+        assert second_page.menu_clicks == 1 and not second_page.closed
         second.close()
-        assert page.menu_clicks == 2 and not page.closed
-    assert page.closed and all(not p.closed for p in original)
+    assert second_page.closed and all(not p.closed for p in original)
     with quotation_operation_scope():
         third = quotation_operations(browser_handle=handle, login=_Login())
         next_page = third.open('next-poll').operation_page().page
         third.close()
         assert next_page is not page
     assert next_page.closed and handle.browser.connected
+
+
+def test_new_quotation_leaves_unowned_preceding_tab_untouched(retained_browser):
+    from src.launcher.v13_quotation import (
+        quotation_operation_scope,
+        quotation_operations,
+    )
+
+    handle, context = retained_browser
+    with quotation_operation_scope():
+        operation = quotation_operations(browser_handle=handle, login=_Login())
+        page = operation.open('first').operation_page().page
+        operation.close()
+        page.owner_name = ''
+        before = list(page.gotos)
+        tabs = tuple(context.pages)
+        with pytest.raises(PageTargetOwnershipError):
+            operation.open('second')
+        assert tuple(context.pages) == tabs
+        assert page.gotos == before and not page.closed
+    assert not page.closed
+
+
+def test_new_quotation_requires_verified_close_before_starting_the_next(retained_browser, monkeypatch):
+    from src.launcher.v13_quotation import (
+        quotation_operation_scope,
+        quotation_operations,
+    )
+
+    handle, context = retained_browser
+    with quotation_operation_scope():
+        operation = quotation_operations(browser_handle=handle, login=_Login())
+        page = operation.open('first').operation_page().page
+        operation.close()
+        monkeypatch.setattr(type(operation._session), 'close_owned_operation_tab', lambda self: None)
+        tabs = tuple(context.pages)
+        with pytest.raises(V12Fault, match='INSO_OPERATION_NOT_CLOSED'):
+            operation.open('second')
+        assert operation._protected and tuple(context.pages) == tabs and not page.closed
 
 
 def test_lost_inso_menu_is_quarantined_and_next_order_gets_fresh_login(retained_browser):

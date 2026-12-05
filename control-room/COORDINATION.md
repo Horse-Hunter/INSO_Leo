@@ -1,3 +1,15 @@
+# RFQ-028 · Chrome 前台与焦点（2026-12-05）— 已结束，转入自然观察
+
+**CEO 最终审核 `PASS_WITH_OBSERVATION`。** 生产保留 V1.7 EXE `27bcbd110eecbb0c67e6fb0bee16e55f325dbba7ea152847507c88838e546dd9`，11:22:10 CST 启动。已核验装机 2,876 个文件和 EXE 内 135 个源码模块与 `e0147b00:src` 对应，源码通过 [PR #14](https://github.com/Horse-Hunter/INSO_Leo/pull/14) 集成至 `develop`。本次收尾不触发生产重新部署。
+
+报价轮复用上一笔 ERP 只读页，导航重新核验登录时触发 Chrome 原生离页确认并抢前台。最终处理为安全回收旧只读页后再开新后台页，保留逐笔登录、菜单和身份核验。12 月 5 日 11:22 启动轮及 11:37:24–11:38:14 CST 自然轮均完成询价、报价、TP，Edge 持续在前台、Chrome 保持最小化，两轮零前台与选中标签变化。历史调度空窗由 Owner 主动停机解释。
+
+用户在前台使用其他 Chrome 标签页和长时间运行转自然观察。Google 登录挑战原因仍为 `UNKNOWN`，只增加脱敏诊断。旧有单行报价输入写入告警仍按告警处理，新的无人值守采购结果待实际发生后核实。回退须另行评估，旧焦点试装版曾复现问题。`main` 和 `release/previous` 保持原指针，历史备份保留。
+
+[CEO 审核](RFQ-028/REVIEW.md) · [执行记录](RFQ-028/EXECUTION_LOG.md) · [交付报告](RFQ-028/FINAL_REPORT.md)
+
+---
+
 # RFQ-027 · ERP 迁移修复 + 两笔真实采购（2026-12-03）— 已结束
 
 当前状态 **`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY / MERGED_TO_DEVELOP`**。ERP 于 12-02 迁移的三处接口/路由已全部修好（查重选择接口、客户询价列表接口、表单粘贴页 `/product/Import`；服务端建单页 `/YeWuXJ/Import` 仍显式禁止）。候选 r5 就地装入 V1.7：EXE `91e8048a…b09f3`，清单 r5 `26946993…e823`，2872 项 `VERIFY_RESULT = PASS`。Owner 逐笔触发后，SHAHAB/149 → ERP 单据 **6050405**（`XJ-261203-152002`）、SHAHAB/150 → **6050409**（`XJ-261203-152006`），ERP 各 1 张无重复，Sheets 两行均回写「发给采购」，台账 `SAVED`，今日误告警 0 封；inquiry 由 570s 失败降为 5.28s 成功。**PR #12 已按正常检查合入 develop（`33e2bafa`）**，`develop:src` 树与 r5 构建树一致。`main` 仍 V1.6，`release/previous` 未动，生产未重启。任务转入正常生产观察：自然到达的新单按原流程自动处理，未观测前的无人值守采购不作结论。[CEO 验收报告](RFQ-027/CEO_REPORT.md) · [执行记录](RFQ-027/EXECUTION_LOG.md) · [最终报告](RFQ-027/FINAL_REPORT.md)

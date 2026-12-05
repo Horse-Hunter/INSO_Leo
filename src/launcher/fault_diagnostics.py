@@ -55,10 +55,8 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
     ),
     "GOOGLE_WAITING_RECOVERY": (
         "Google 表格等待恢复",
-        ("表格读取失败，程序等待下一轮自动重试。注意：浏览器能打开表格，不等于本程序能连上——"
-         "程序读取表格走的是 Google 接口，需要系统代理/VPN 可用（已按系统代理设置连接）。"),
-        ("1) 确认 Clash/iKuuu 等代理或 VPN 处于开启状态（浏览器能开表格即可对照）；"
-         "2) 程序会自动按系统代理重试，无需重启；3) 若代理已开仍持续失败，把本页故障码与日志交给技术处理。"),
+        "本轮有一项 Google 表格操作未成功，程序会按原调度重试。具体原因以记录的故障码为准。",
+        "查看本页的故障原因和下次重试时间。持续失败时可按故障码核对网络、登录或表格访问权限。",
     ),
     "GOOGLE_PAGE_UNRESPONSIVE": (
         "表格页面通道没有回应（不是表格不可用）",
@@ -294,6 +292,10 @@ def build_diagnostic(
     """
 
     title, cause, action = describe(reason)
+    if reason == "GOOGLE_WAITING_RECOVERY" and cause_class == "V12Fault(GOOGLE_AUTHENTICATION_REQUIRED)":
+        title = "Google 表格等待浏览器登录或授权"
+        cause = "程序的 Google 表格专属页显示了登录或访问权限验证。当前报价操作已推迟。"
+        action = "在原 Chrome 中完成 Google 登录或确认表格访问权限，程序将在下一轮重新核验。"
     knock_on = () if deferred else SHARED_DEPENDENT_MODULES.get(site or "", ())
     if deferred:
         impact = impact or "本轮只推迟了这一步，没有停止任何模块；其他任务照常运行。"
