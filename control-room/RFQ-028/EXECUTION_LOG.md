@@ -112,3 +112,14 @@ Owner 要求由 Codex 独立完成，暂停交接。通过授权的桌面观察�
 - 本地脱敏证据 `.tmp/rfq028-new-trial-20261205-101233.jsonl`、`.tmp/rfq028-focus-fix-popup-metadata-20261205.jsonl`、`.tmp/rfq028-focus-fix-runtime-route-20261205.jsonl`、`.tmp/rfq028-query-controls-dom-probe-20261205.jsonl`。
 
 - 后续候选 BuildOnly、冻结依赖检查、发布扫描及 2,876 文件清单验证通过。EXE SHA256 `9cdad2a584c79dcfb48bf9965edfce1bd0c6d14bd6127a7739b4603547bcfd2e`，清单 SHA256 `1e041d58fe900ae5cfcb9ad73ed98eaea146663e8db4c85fa04f809c57f14a02`。本次观察后未再次切换装机；现行仍为 87a9e17f 开头的输入焦点候选。验收需要新候选在真实报价期间保持其他应用前台，同时完成询价、报价和 TP。
+
+## 13. Owner 授权只读查询控件修复试装 · 2026-12-05 CST
+
+- Owner 明确授权安装、运行并监测，且已从托盘退出旧版。10:41 进程查询证实旧 GUI 与观察器均退出。现有装机 87a9e17f，候选 9cdad2a5 与上一节完整 SHA256 一致。启动前已挂接 WinEvent/CDP，并以只读方式观测 Chrome 选中标签页。按项目安装门禁进行静止台账核验，保留旧版及原 9222。
+
+- 安装门禁 `DB_VERIFY_RESULT = PASS / INSTALL_RESULT = PASS`，未结算写意图 0，装机 2,876 文件复哈希一致，配置和台账切换前后逐字节相同。回退快照 `dist/release-backups/RFQ-028-dom-query-pre-switch-20261205T024157Z`。装机依赖及空闲界面自检退出 0。10:42:51 用原入口并请求最小化启动 GUI PID 26980。
+- 启动轮询价、报价、TP 均完成。10:43:21.312 报价期间前台从 Edge 切到 Chrome，Chrome 子窗在 .334 短暂取得前台并返回主窗。同期原选中标签页被切到另一个标签页，随后原标签页恢复。原 9222 期间只新增一个 INSO ERP 页、未见新的 Google 页，抢焦点发生于 10:43:20.404 与 10:43:23.599 的两条 `PRICE_UNCHANGED` 之间。查询控件去原生鼠标点击后，启动轮焦点验收仍失败。
+
+- 定时轮询价 10:58:04–10:58:10、报价 10:58:24–10:59:00、TP 10:59:03 均完成，报价存在历史同型的单行 `QUOTE_INPUT_WRITE_FAILED`。Owner 确认此轮再度抢前台。10:58:56.783，Edge 前台被归属原 Chrome 主窗的原生 popup HWND 113970612 取得，17 ms 后切到 Chrome 主窗。WinEvent 观察到选中项切换，UI Automation 采到原选中标签 ID 被 ERP 操作期间的另一标签 ID 替换，后续恢复。该自然轮未新增或打开 Google 登录页。
+- 脱敏 CDP 将事件缩至同轮保留 ERP 页的第二次会话核验。首条 `PRICE_UNCHANGED` 10:58:54.604，Chrome 前台事件 10:58:56.783，ERP 页切至登录入口 10:58:56.836，回到 ERP shell 10:58:57.138。源码保留页复用 `_reopen()` 当前调用 `InsoSessionGuard.ensure_authenticated()`，会对同页执行登录入口导航。观察证明关联到这段流程，原生弹窗来源和确切触发仍 UNKNOWN。试装未通过无感验收，继续运行装机 9cdad2a5 候选，未再次切换、重启或动会话保护。
+- 本地留存 Windows、Chrome 选中项和脱敏路由证据 `.tmp/rfq028-dom-focus-20261205-104123.jsonl`、`.tmp/rfq028-dom-selection-20261205-104123.jsonl`、`.tmp/rfq028-dom-route-stages-20261205.jsonl` 和 `.tmp/rfq028-dom-popup-types-20261205.jsonl`。
