@@ -96,6 +96,7 @@ class PriceCandidate:
     source_url: str | None = None
     display_mpn: str | None = None
     age_months: int = 1
+    price_break_quantity: int | None = None
 
     def __post_init__(self) -> None:
         if self.source not in PRICE_SOURCES:
@@ -178,6 +179,8 @@ def format_source_result(result: SourceResult) -> str:
             notes.append(("一个月", "两个月", "三个月", "四个月", "五个月", "六个月")[candidate.age_months - 1])
         if candidate.display_mpn:
             notes.append(candidate.display_mpn)
+        if candidate.price_break_quantity is not None and candidate.price_break_quantity > 1:
+            notes.append(f"{candidate.price_break_quantity} 件价阶")
         if notes:
             text += f"（{'，'.join(notes)}）"
         lines.append(text)
@@ -188,6 +191,8 @@ def format_source_result(result: SourceResult) -> str:
             notes.append(("一个月", "两个月", "三个月", "四个月", "五个月", "六个月")[candidate.age_months - 1])
         if candidate.display_mpn:
             notes.append(candidate.display_mpn)
+        if candidate.price_break_quantity is not None and candidate.price_break_quantity > 1:
+            notes.append(f"{candidate.price_break_quantity} 件价阶")
         lines.append(
             f"{money_text(candidate.normalized_rmb_price)}（{'，'.join(notes)}）"
         )

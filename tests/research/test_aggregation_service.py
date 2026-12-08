@@ -296,6 +296,9 @@ class FakePrice:
     def search(self, target_mpn: str, customer_quantity: int) -> SourceResult:
         return self.result
 
+    def search_for_brand(self, target_mpn: str, customer_quantity: int, *, brand: str | None) -> SourceResult:
+        return self.search(target_mpn, customer_quantity)
+
 
 def _service(path: Path, values: tuple[SourceResult, ...]) -> ResearchService:
     by_source = {value.source: value for value in values}

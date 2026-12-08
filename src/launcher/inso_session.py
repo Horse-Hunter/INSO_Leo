@@ -58,8 +58,8 @@ from src.inso.session import (
     is_inso_login_url,
 )
 from src.research.cdp_pages import (
-    connect_cdp,
     PageTargetCleanupError,
+    connect_cdp,
     new_background_page,
     page_owner,
 )
@@ -528,6 +528,7 @@ class InsoSessionGuard:
         reattach: Callable[[], None] | None = None,
         page: Callable[[], Any] | None = None,
         fresh_page: bool = False,
+        on_failure: Callable[[InsoSessionStatus], None] | None = None,
         login_url: str = _LOGIN_URL,
         login_timeout_seconds: float = _LOGIN_WAIT_SECONDS,
         wait: Callable[[float], None] = sleep,
@@ -538,6 +539,7 @@ class InsoSessionGuard:
         self._reattach = reattach
         self._page = page
         self._fresh_page = fresh_page
+        self._on_failure = on_failure
         self.authenticated_page: Any | None = None
         self._login_url = login_url
         self._login_timeout_seconds = login_timeout_seconds
@@ -552,6 +554,17 @@ class InsoSessionGuard:
     ) -> InsoSessionStatus:
         """Reopen the ERP and ensure the login behind it is proven live."""
 
+        try:
+            status = self._authenticate()
+        except Exception:
+            if self._on_failure is not None:
+                self._on_failure(InsoSessionStatus(InsoSessionOutcome.DEAD, "SESSION_IDENTITY_UNVERIFIED"))
+            raise
+        if status.outcome is InsoSessionOutcome.DEAD and self._on_failure is not None:
+            self._on_failure(status)
+        return status
+
+    def _authenticate(self) -> InsoSessionStatus:
         retry_page = None
         self.authenticated_page = None
         for attempt in range(5):
@@ -979,6 +992,10 @@ def attach_inso_research_session(
         )
         return InsoResearchSession(lease, playwright, browser_handle, ownership)
     except Exception:
+        if preserve_operation_page_on_failure and operation_page is not None and not acquired_here:
+            # The caller still owns the attachment and decides whether this
+            # known page can be closed or must be retained for review.
+            raise
         cleanup_page = opened_page or (
             operation_page if owns_operation_page and not preserve_operation_page_on_failure else None)
         try:

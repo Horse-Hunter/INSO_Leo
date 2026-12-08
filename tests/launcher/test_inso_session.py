@@ -218,6 +218,25 @@ def test_explicit_owned_order_page_does_not_borrow_an_existing_shell():
     assert browser.connected and handle.close_count == 0
 
 
+def test_failed_purchase_reattach_keeps_page_and_attachment_for_caller():
+    context = FakeContext()
+    browser = FakeBrowser([context])
+    handle = FakeBrowserHandle(owned=True)
+    handle.browser = browser
+    handle.playwright = FakePlaywright(browser)
+    unverified_page = context.pages[0]
+
+    with pytest.raises(SecurityViolation, match="shell is not unique"):
+        attach_inso_research_session(
+            "http://127.0.0.1:9222", handle, cycle_id="purchase",
+            cycle_is_drained=lambda _: False, operation_page=unverified_page,
+            owns_operation_page=True, preserve_operation_page_on_failure=True,
+        )
+
+    assert not unverified_page.closed and not context.pages[1].closed
+    assert handle.disconnect_count == handle.close_count == handle.playwright.stop_count == 0
+
+
 def test_fresh_login_never_selects_an_existing_inso_page(monkeypatch):
     context = FakeContext()
     observed = []

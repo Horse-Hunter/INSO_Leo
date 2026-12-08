@@ -265,6 +265,7 @@ def test_other_research_sources_continue_after_timeout_and_challenge(tmp_path, m
         return _result(name, SourceOutcome.SUCCESS, "2")
     other_sources = [name for name in PRICE_SOURCES if name is not ResearchSource.IC_NET]
     sources = [SimpleNamespace(search=lambda *_a, name=name: search(name)) for name in other_sources]
+    sources[0].search_for_brand = lambda *_a, **_kw: search(ResearchSource.FINDCHIPS)
     service = ResearchService(icnet=SimpleNamespace(search=lambda *_a: IcNetResult(
         _result(ResearchSource.IC_NET, SourceOutcome.NO_STRICT_MPN_MATCH))),
         findchips=sources[0], hqew=sources[1], lcsc=sources[2], bom_ai=sources[3], inso=sources[4],

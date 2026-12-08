@@ -19,7 +19,11 @@ from src.research.findchips import (
     select_lowest_valid_price,
 )
 from src.research.fx import UsdRmbQuote
-from src.research.source_contracts import SourceOutcome, format_source_result
+from src.research.source_contracts import (
+    ResearchSource,
+    SourceOutcome,
+    format_source_result,
+)
 
 NOW = datetime(2026, 9, 22, 9, tzinfo=UTC)
 FIXTURE = Path(__file__).parent / "fixtures" / "findchips_results_minimal.html"
@@ -62,6 +66,42 @@ def _row(
         f'<tr data-mfrpartnumber="{mpn}"{stock_attr}{date_attr} '
         f"data-price='{tiers}'></tr>"
     )
+
+
+def test_ordinary_findchips_filters_wrong_manufacturer_and_labels_price_break() -> None:
+    from src.research.service import search_ordinary_price
+
+    wrong = _row("18N25W-03", "0", '[[1009,"USD","245.31"]]').replace(
+        "<tr ", '<tr data-mfr="Spectrum Control" ', 1)
+    correct = _row("18N25L-TF3-T", "1", '[[1000,"USD","1.5"]]').replace(
+        "<tr ", '<tr data-mfr="Unisonic Technologies Co Ltd" ', 1)
+    unknown = _row("18N25-X", "1", '[[1,"USD","0.001"]]').replace(
+        "<tr ", '<tr data-mfr="UNKNOWN" ', 1)
+    wrong_exact = _row("18N25", "1", '[[1,"USD","0.002"]]').replace(
+        "<tr ", '<tr data-mfr="Spectrum Control" ', 1)
+    unavailable = _row("18N25L-TF2-T", "0", '[[25,"USD","1"]]').replace(
+        "<tr ", '<tr data-mfr="Unisonic Technologies Co Ltd" ', 1)
+
+    result = search_ordinary_price(
+        FindchipsAdapter(Client(_page(wrong, correct, unknown, wrong_exact, unavailable)), Fx()),
+        ResearchSource.FINDCHIPS, "18N25", 300, "UTC",
+    )
+
+    assert result.price_candidate is not None
+    assert result.price_candidate.matched_mpn == "18N25L-TF3-T"
+    assert result.out_of_stock_candidate is not None
+    assert result.out_of_stock_candidate.matched_mpn == "18N25L-TF2-T"
+    assert format_source_result(result) == "10.65（18N25L-TF3-T，1000 件价阶）\n7.1（无库存，18N25L-TF2-T，25 件价阶）"
+
+
+@pytest.mark.parametrize("brand", [None, "", "unknown"])
+def test_ordinary_findchips_with_unconfirmed_brand_only_accepts_complete_model(brand) -> None:
+    exact = _row("18N25", "1", '[[1,"USD","2"]]').replace("<tr ", '<tr data-mfr="" ', 1)
+    suffix = _row("18N25L-TF3-T", "1", '[[1,"USD","0.01"]]').replace(
+        "<tr ", '<tr data-mfr="Unisonic Technologies Co Ltd" ', 1)
+    result = FindchipsAdapter(Client(_page(exact, suffix)), Fx()).search_for_brand("18N25", 300, brand=brand)
+    assert result.price_candidate is not None
+    assert result.price_candidate.matched_mpn == "18N25"
 
 
 def test_url_and_http_response_host_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
