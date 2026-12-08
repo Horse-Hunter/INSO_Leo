@@ -1,6 +1,6 @@
 # RFQ-029 · Findchips 厂牌与采购前台干扰
 
-状态 `R3_CHANGES_ADDRESSED / CEO_REVIEW_REQUIRED`，基线 `7284793fafd04032323821b793db307872175999`。
+状态 `CEO_PASS / SOURCE_FROZEN / INSTALLED / NATURAL_PURCHASE_OBSERVATION_PENDING`，基线 `7284793fafd04032323821b793db307872175999`。
 
 ## 范围
 
@@ -11,4 +11,4 @@
 
 ## 现场边界
 
-采购前台事件的直接原因仍为 UNKNOWN。RFQ-028 结案状态保留。生产 EXE 继续使用 `27bcbd11`，本轮无构建、装机、重启、订单写入或重放。后续自然采购验收须在 CEO 复审及 Owner 授权装机后，核对前台、选中标签、ERP、Sheets、SQLite 和单次派发。
+采购前台事件的直接原因仍为 UNKNOWN。RFQ-028 维持结案。CEO 批准冻结提交 73f99e70ea571e078bc8b363efccae1d31d25dbc 一次正式构建。Owner 授权后装机版本为 350d7907，继续使用原 Chrome 9222 会话。下一笔符合条件的自然采购用于核对前台、选中标签、ERP、Sheets、SQLite 和单次派发。验收禁止造单及重放。
