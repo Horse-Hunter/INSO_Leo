@@ -237,6 +237,23 @@ def test_failed_purchase_reattach_keeps_page_and_attachment_for_caller():
     assert handle.disconnect_count == handle.close_count == handle.playwright.stop_count == 0
 
 
+@pytest.mark.parametrize("probe", ["count-error", "duplicate", "visibility-error"])
+def test_unreadable_sms_probe_does_not_claim_manual_verification(probe):
+    from src.launcher.inso_session import _sms_challenge_present
+
+    def count():
+        if probe == "count-error":
+            raise TimeoutError
+        return 2 if probe == "duplicate" else 1
+
+    def visibility():
+        raise TimeoutError
+
+    page = SimpleNamespace(locator=lambda _: SimpleNamespace(count=count, is_visible=visibility))
+    with pytest.raises(InsoAuthenticationError, match="LOGIN_PAGE_UNAVAILABLE"):
+        _sms_challenge_present(page)
+
+
 def test_fresh_login_never_selects_an_existing_inso_page(monkeypatch):
     context = FakeContext()
     observed = []

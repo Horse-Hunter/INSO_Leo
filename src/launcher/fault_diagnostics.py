@@ -101,6 +101,51 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
         "程序关闭或释放专属标签页时失败，无法确认页面资源已归还。",
         "保留当前 Chrome 现场，重新开始；不要手工关闭未知用途的标签页。",
     ),
+    "CDP_PAGE_PROTECTED": (
+        "采购入口遇到受保护的 Chrome 页面",
+        "旧 ERP 页仍受保护，程序保持页面并暂停进入采购草稿。",
+        "保留原窗口与页面，先核对该页是否仍需人工处理，再决定何时恢复业务。",
+    ),
+    "CDP_PAGE_REATTACH_UNCONFIRMED": (
+        "采购后台页无法重新绑定",
+        "新后台页已进入 ERP 核验流程，但未能建立可用的操作绑定。采购停在草稿之前。",
+        "保留原 Chrome 和新页，把故障码交给技术复核；先核对台账，再恢复业务。",
+    ),
+    "INSO_PURCHASE_ENTRY_GUARD_MISSING": (
+        "采购入口校验未建立",
+        "采购入口没有返回可用的会话校验，程序已暂停进入草稿。",
+        "保留现场，将故障码和运行日志交给技术处理；先核对台账再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_SESSION_MISSING": (
+        "采购入口缺少已核验的 ERP 页面",
+        "进入草稿前没有可供交接的 ERP 页面，因此本轮没有继续采购。",
+        "保留原 Chrome，请技术核对 ERP 页面和程序连接；台账核对后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_CREDENTIAL_UNAVAILABLE": (
+        "采购入口缺少可用的 INSO 凭据",
+        "程序没有取得常规登录所需凭据，本轮采购停在草稿之前。",
+        "在原电脑核对程序配置的 INSO 凭据；核对台账后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_CREDENTIAL_REJECTED": (
+        "采购入口的 INSO 登录凭据被拒绝",
+        "ERP 返回了明确的凭据拒绝提示，本轮采购停在草稿之前。",
+        "在原电脑核对 INSO 登录账号和程序保存的凭据，确认可用后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_SHELL_UNVERIFIED": (
+        "采购入口的 ERP 菜单或列表未核验",
+        "新后台页未能通过 ERP 菜单和列表核验，程序没有进入采购草稿。",
+        "保留原 Chrome 页面，请技术核对 ERP 菜单与列表是否正常加载；确认后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_AUTH_UNCONFIRMED": (
+        "采购入口的 ERP 会话未核验",
+        "程序未取得有效的 ERP 会话核验证据，本轮停在采购草稿之前。",
+        "保留原 Chrome 与运行日志，请技术核对新页加载和会话状态。",
+    ),
+    "INSO_PURCHASE_ENTRY_FAILED": (
+        "采购入口核验中断",
+        "采购入口发生未归类异常，程序在准备草稿前停止。",
+        "保留页面和日志，把故障码交给技术处理；先核对台账再恢复。",
+    ),
     "INSO_AUTHENTICATION_REQUIRED": (
         "INSO 需要人工登录/验证",
         "ERP 会话失效或需要验证码，只有本人能完成。",

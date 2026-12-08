@@ -606,6 +606,8 @@ class InsoSessionGuard:
                 page, opened_here = _new_background_login_page(self._context()), True
             else:
                 page, opened_here = _existing_or_new_login_page(self._context())
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - an unusable page becomes a sanitized status
             _log.warning("INSO login page unavailable (%s)", _login_failure_code(exc))
             return InsoSessionStatus(
@@ -617,6 +619,8 @@ class InsoSessionGuard:
         _log.warning("the INSO session is being established by logging in")
         try:
             submitted = self._log_in(page)
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - any submit failure becomes an explicit status
             return InsoSessionStatus(
                 InsoSessionOutcome.DEAD,
@@ -624,6 +628,8 @@ class InsoSessionGuard:
             )
         try:
             proven = self._prove(page)
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - unknown proof failures are not retried
             return InsoSessionStatus(InsoSessionOutcome.DEAD, _login_failure_code(exc))
         if not proven:
@@ -633,6 +639,8 @@ class InsoSessionGuard:
         if self._reattach is not None:
             try:
                 self._reattach()
+            except PageTargetCleanupError:
+                raise
             except Exception:  # noqa: BLE001 - a failed reattach is reported, not raised
                 _log.warning(
                     "the INSO shell could not be re-leased after logging in",
@@ -669,6 +677,8 @@ class InsoSessionGuard:
         if str(getattr(page, "url", "")) != self._login_url:
             try:
                 bounded_browser_call(page, 'goto', self._login_url, wait_until='domcontentloaded', timeout=_LOGIN_FORM_TIMEOUT_MS)
+            except PageTargetCleanupError:
+                raise
             except Exception as exc:  # noqa: BLE001 - classify transport without exposing page text
                 raise InsoAuthenticationError(_login_failure_code(exc)) from None
         if _human_verification_required(page):
@@ -816,16 +826,21 @@ def _sms_challenge_present(page: Any) -> bool:
     try:
         locator = page.locator(_SMS_CHALLENGE_SELECTOR)
         count = bounded_browser_call(locator, 'count')
-    except Exception:  # noqa: BLE001 - a challenge we cannot read is treated as absent
-        return False
+    except PageTargetCleanupError:
+        raise
+    except Exception as exc:
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE") from exc
     if count == 0:
         return False
     if count > 1:
-        return True
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE")
     try:
         return bool(bounded_browser_call(locator, 'is_visible'))
-    except Exception:  # noqa: BLE001 - an unreadable challenge is assumed present
-        return True
+    except PageTargetCleanupError:
+        raise
+    except Exception as exc:
+        # Stop this login attempt without claiming a challenge we could not see.
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE") from exc
 
 
 def _valid_login(login: Any | None) -> bool:

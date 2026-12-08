@@ -51,6 +51,7 @@ from src.research import ResearchInput, ResearchResult
 from src.research.cdp_pages import (
     PageResourceAdmission,
     PageTargetCleanupError,
+    PageTargetCreationUncertain,
     PageTargetOwnershipError,
     bind_page_admission,
     native_page_owner,
@@ -393,10 +394,19 @@ class _LivePurchaseDraftWriter:
                 status = guard.ensure_authenticated(force_login=True)
             except V12Fault:
                 raise
+            except PageTargetCleanupError as exc:
+                raise V12Fault(FaultScope.GLOBAL_STOP, exc.reason) from exc
             except Exception as exc:
                 raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_PURCHASE_ENTRY_FAILED") from exc
             if status.outcome not in {InsoSessionOutcome.AUTHENTICATED, InsoSessionOutcome.RESTORED}:
-                return self._session_stale(command, status, phase="before")
+                if status.reason_code == "MANUAL_VERIFICATION_REQUIRED":
+                    return self._session_stale(command, status, phase="before")
+                reason = {
+                    "CREDENTIAL_REJECTED": "INSO_PURCHASE_ENTRY_CREDENTIAL_REJECTED",
+                    "AUTHENTICATED_SHELL_UNAVAILABLE": "INSO_PURCHASE_ENTRY_SHELL_UNVERIFIED",
+                }.get(status.reason_code, "INSO_PURCHASE_ENTRY_AUTH_UNCONFIRMED")
+                log_purchase_login_failure("before", status.reason_code, inquiry_id=command.inquiry_id)
+                raise V12Fault(FaultScope.GLOBAL_STOP, reason)
         elif (guard := self._guard()) is not None:
             # Owner rule (2026-10-01): every INSO entry opens the ERP again and
             # re-establishes the login, because the session does not survive
@@ -667,6 +677,8 @@ def _website_failure(exc):
         exc = exc.__cause__ or exc.__context__
     if any(isinstance(e, (sqlite3.Error, V12DatabaseError, ProductionConfigurationError)) for e in chain):
         return None
+    if any(isinstance(e, PageTargetCleanupError) for e in chain):
+        return "Browser/CDP"
     reasons = {getattr(e, "reason", "") for e in chain}
     if reasons & {"SHEETS_SCHEMA_UNAVAILABLE", "QUOTE_INPUT_LOCATION_INVALID",
                   "QUOTE_INPUT_LOCATION_BINDING_MISMATCH", "QUOTE_INPUT_METADATA_INVALID",
@@ -3241,7 +3253,7 @@ class ProductionBackend(GuiBackend):
         # state uncertain. Module cleanup may still run after this exception.
         self._inso_session = self._inso_guard = None
         self._research_ready = False
-        reason = "INSO_PURCHASE_READ_PAGE_OWNERSHIP_UNCONFIRMED"
+        reason = "CDP_PAGE_OWNERSHIP_UNCONFIRMED"
         try:
             self._page_admission.require_open()
             page = session.operation_access().operation_page().page
@@ -3250,9 +3262,9 @@ class ProductionBackend(GuiBackend):
             if ("INSO" in self._site_manual_wait
                     or (self._keepalive_protected_targets
                         and self._page_target_id(page) in self._keepalive_protected_targets)):
-                reason = "INSO_PURCHASE_READ_PAGE_PROTECTED"
-                raise SecurityViolation("purchase read page is protected")
-            reason = "INSO_OPERATION_NOT_CLOSED"
+                reason = "CDP_PAGE_PROTECTED"
+                raise SecurityViolation("INSO_PURCHASE_READ_PAGE_PROTECTED")
+            reason = "CDP_PAGE_CLEANUP_UNCONFIRMED"
             # Navigating this used shell to login can show its native leave prompt.
             # The owned-tab close uses Chrome's normal close without beforeunload.
             context = self._inso_context()
@@ -3260,11 +3272,15 @@ class ProductionBackend(GuiBackend):
                 park_shared_cdp(context.browser)
             session.close_owned_operation_tab()
             if not page.is_closed():
-                raise SecurityViolation("purchase read page did not close")
+                raise SecurityViolation("INSO_OPERATION_NOT_CLOSED")
+        except PageTargetCleanupError as fault:
+            self._page_admission.invalidate(fault)
+            raise V12Fault(FaultScope.GLOBAL_STOP, fault.reason) from fault
         except Exception as exc:  # noqa: BLE001 - an unproven page must survive all cleanup
-            kind = PageTargetCleanupError if reason == "INSO_OPERATION_NOT_CLOSED" else PageTargetOwnershipError
+            kind = PageTargetCleanupError if reason == "CDP_PAGE_CLEANUP_UNCONFIRMED" else PageTargetOwnershipError
             fault = kind((exc,))
             fault.reason = reason
+            fault.__cause__ = exc
             self._page_admission.invalidate(fault)
             raise V12Fault(FaultScope.GLOBAL_STOP, reason) from fault
 
@@ -3279,11 +3295,11 @@ class ProductionBackend(GuiBackend):
                 context = self._inso_context()
                 page = new_background_page(context.browser, context, timeout_ms=10000, owner=owner)
             except Exception as exc:
-                fault = exc if isinstance(exc, PageTargetCleanupError) else PageTargetCleanupError((exc,))
-                if fault is not exc:
-                    fault.reason = "INSO_PURCHASE_PAGE_CREATE_FAILED"
+                fault = exc if isinstance(exc, PageTargetCleanupError) else PageTargetCreationUncertain((exc,))
                 self._page_admission.invalidate(fault)
-                raise InsoAuthenticationError(fault.reason) from exc
+                if fault is exc:
+                    raise
+                raise fault from exc
             return page
 
         def bind_page():
@@ -3293,11 +3309,22 @@ class ProductionBackend(GuiBackend):
             except Exception as exc:
                 fault = exc if isinstance(exc, PageTargetCleanupError) else PageTargetOwnershipError((exc,))
                 self._page_admission.invalidate(fault)
+                if fault is exc:
+                    raise
+                raise fault from exc
+            try:
+                self._reattach_inso_session(
+                    operation_page=page, owns_operation_page=True,
+                    preserve_operation_page_on_failure=True,
+                )
+            except PageTargetCleanupError as fault:
+                self._page_admission.invalidate(fault)
                 raise
-            self._reattach_inso_session(
-                operation_page=page, owns_operation_page=True,
-                preserve_operation_page_on_failure=True,
-            )
+            except Exception as exc:
+                fault = PageTargetOwnershipError((exc,))
+                fault.reason = "CDP_PAGE_REATTACH_UNCONFIRMED"
+                self._page_admission.invalidate(fault)
+                raise fault from exc
 
         def failed(status):
             self._inso_session = self._inso_guard = None
@@ -4489,6 +4516,10 @@ class ProductionBackend(GuiBackend):
                     "自动业务已停止，具体内部原因待核对；不能据此判断Google整体不可用，也未据此判定任何订单写入结果。" if internal_fault else
                     "程序未能通过Google登录或访问权限核验，已停止自动业务；不能据此判断Google整体不可用，未据此判定任何订单写入结果。" if auth_fault else
                     "尚不能确认专属页面创建、身份或收口；不能据此判断Google整体不可用，也不能推断订单写入成功或失败。") }
+            if diagnostic is not None and (reason.startswith("INSO_PURCHASE_")
+                    or reason in {"CDP_PAGE_PROTECTED", "CDP_PAGE_REATTACH_UNCONFIRMED"}):
+                proof["action"] = diagnostic.action
+                proof["uncertainty"] = "当前订单未进入采购草稿。其他在途业务的写入结果仍以台账为准。"
         elif manual_login:
             proof = self._fault_evidence(inquiry, reason, at=at, event="native-manual-login", module="INSO") if manual_site == "INSO" else None
             if (proof is None and self._v13_ledger_ready and self._run_id and not self._closed and not self._owner_stop_requested
