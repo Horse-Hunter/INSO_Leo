@@ -206,7 +206,7 @@ _UNCLASSIFIED_STOP_REASON = "INTERNAL_FAILURE_UNCLASSIFIED"
 #: cannot prove the shell; the site-deferral path already knows how to retry them.
 _INSO_TRANSIENT_SESSION_CODES = frozenset({
     "LOGIN_PAGE_UNAVAILABLE", "AUTHENTICATED_SHELL_UNAVAILABLE", "BROWSER_TIMEOUT",
-    "INSO_LOGIN_RETRY_EXHAUSTED",
+    "INSO_LOGIN_RETRY_EXHAUSTED", "INSO_LOGIN_UNVERIFIED",
 })
 
 
@@ -2240,7 +2240,9 @@ class ProductionBackend(GuiBackend):
                 try:
                     login = CoreLoginBridge().login(INSO_SITE_ID)
                 except Exception:  # noqa: BLE001 - only the shared login bridge
-                    raise V12Fault(FaultScope.GLOBAL_STOP,"INSO_AUTHENTICATION_REQUIRED") from None
+                    login = None
+                if login is None:
+                    raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_QUOTATION_CREDENTIAL_UNAVAILABLE")
                 self.current = quotation_operations(browser_handle=handle,login=login)
                 return self.current.open(inquiry_id)
             def preserve(self):

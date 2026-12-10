@@ -146,6 +146,16 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
         "采购入口发生未归类异常，程序在准备草稿前停止。",
         "保留页面和日志，把故障码交给技术处理；先核对台账再恢复。",
     ),
+    "INSO_QUOTATION_CREDENTIAL_UNAVAILABLE": (
+        "报价跟进无法读取本机 ERP 登录配置",
+        "程序无法取得本机保存的 ERP 登录配置，报价跟进在访问 ERP 前停止。",
+        "检查当前 Windows 用户的凭据配置，再恢复运行。",
+    ),
+    "INSO_LOGIN_UNVERIFIED": (
+        "报价跟进暂未核验 ERP 会话",
+        "本轮未能验证报价专用页的登录状态，报价跟进等待后续轮询。",
+        "如持续出现，请保留日志和原 Chrome 会话以便核对。",
+    ),
     "INSO_AUTHENTICATION_REQUIRED": (
         "INSO 需要人工登录/验证",
         "ERP 会话失效或需要验证码，只有本人能完成。",
