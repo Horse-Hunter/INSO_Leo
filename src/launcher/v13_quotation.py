@@ -1,11 +1,16 @@
 """RFQ-004 operation adapter; no GUI, scheduler, mail or release integration."""
+import logging
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-import logging
 
 from src.inso.quotation_read import INSO_LOGIN_VIOLATION_CODES
 from src.inso.session import SecurityViolation
-from src.research.cdp_pages import PageTargetCleanupError, PageTargetOwnershipError, mark_owned_page, page_owner
+from src.research.cdp_pages import (
+    PageTargetCleanupError,
+    PageTargetOwnershipError,
+    mark_owned_page,
+    page_owner,
+)
 from src.workflow.v12_faults import FaultScope, V12Fault
 
 from .inso_session import (

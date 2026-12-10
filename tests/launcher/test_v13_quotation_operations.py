@@ -364,7 +364,10 @@ def test_a_real_login_verdict_still_stops_the_run(code):
     ("SESSION_IDENTITY_UNVERIFIED", "INSO_OPERATION_NOT_CLOSED", "resource", True),
 ])
 def test_quotation_entry_uses_actual_failure_class(code, expected, error_type, protected):
-    from src.launcher.backend import _is_transient_inso_session_failure, _website_failure
+    from src.launcher.backend import (
+        _is_transient_inso_session_failure,
+        _website_failure,
+    )
     from src.launcher.inso_session import InsoAuthenticationError
 
     def attach(*args, **kwargs):
