@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
@@ -102,6 +103,24 @@ class FindchipsOffer:
     stock_positive: bool | None
     tiers: tuple[FindchipsPriceTier, ...] = ()
     observed_at: datetime | None = None
+    manufacturer: str | None = None
+
+
+def _manufacturer_key(name: str | None) -> str:
+    key = " ".join(unicodedata.normalize("NFKC", name or "").casefold().split())
+    # Exact labels from the Findchips rows and UTC's datasheet/company profile.
+    if key in {"utc", "unisonic technologies co ltd", "unisonic technologies co., ltd",
+               "unisonic technologies company ltd."}:
+        return "utc"
+    return "" if key == "unknown" else key
+
+
+def _matches_inquiry_brand(target_mpn: str, offer: FindchipsOffer, brand: str | None) -> bool:
+    expected = _manufacturer_key(brand)
+    observed = _manufacturer_key(offer.manufacturer)
+    if expected and observed:
+        return expected == observed
+    return price_source_mpn_match(target_mpn, offer.mpn) is MpnMatchKind.EXACT
 
 
 @dataclass(frozen=True, slots=True)
@@ -646,6 +665,7 @@ class _FindchipsParser(HTMLParser):
                         values.get("data-quotedate")
                         or values.get("data-quote-date")
                     ),
+                    manufacturer=values.get("data-mfr"),
                 )
             )
             self._row = None
@@ -780,7 +800,16 @@ class FindchipsAdapter:
         )
 
     def search(self, target_mpn: str, customer_quantity: int) -> SourceResult:
-        del customer_quantity  # displayed tiers are independent of inquiry quantity
+        return self._search(target_mpn)
+
+    def search_for_brand(
+        self, target_mpn: str, customer_quantity: int, *, brand: str | None,
+    ) -> SourceResult:
+        return self._search(target_mpn, offer_filter=lambda offer: _matches_inquiry_brand(target_mpn, offer, brand))
+
+    def _search(
+        self, target_mpn: str, *, offer_filter: Callable[[FindchipsOffer], bool] | None = None,
+    ) -> SourceResult:
         try:
             page = self._client.fetch_first_page(target_mpn)
         except FindchipsError as error:
@@ -805,6 +834,7 @@ class FindchipsAdapter:
             offer
             for offer in offers
             if price_source_mpn_match(target_mpn, offer.mpn) is not None
+            and (offer_filter is None or offer_filter(offer))
         ]
         matched_offers = []
         for months in range(1, 7):
@@ -943,6 +973,7 @@ class FindchipsAdapter:
                     offer.mpn if match is MpnMatchKind.SUFFIX else None
                 ),
                 age_months=months,
+                price_break_quantity=tier.break_quantity if offer_filter is not None else None,
             )
 
         stocked_candidate = candidate(stocked_selection)

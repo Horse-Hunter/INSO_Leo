@@ -58,8 +58,8 @@ from src.inso.session import (
     is_inso_login_url,
 )
 from src.research.cdp_pages import (
-    connect_cdp,
     PageTargetCleanupError,
+    connect_cdp,
     new_background_page,
     page_owner,
 )
@@ -528,6 +528,7 @@ class InsoSessionGuard:
         reattach: Callable[[], None] | None = None,
         page: Callable[[], Any] | None = None,
         fresh_page: bool = False,
+        on_failure: Callable[[InsoSessionStatus], None] | None = None,
         login_url: str = _LOGIN_URL,
         login_timeout_seconds: float = _LOGIN_WAIT_SECONDS,
         wait: Callable[[float], None] = sleep,
@@ -538,6 +539,7 @@ class InsoSessionGuard:
         self._reattach = reattach
         self._page = page
         self._fresh_page = fresh_page
+        self._on_failure = on_failure
         self.authenticated_page: Any | None = None
         self._login_url = login_url
         self._login_timeout_seconds = login_timeout_seconds
@@ -552,6 +554,17 @@ class InsoSessionGuard:
     ) -> InsoSessionStatus:
         """Reopen the ERP and ensure the login behind it is proven live."""
 
+        try:
+            status = self._authenticate()
+        except Exception:
+            if self._on_failure is not None:
+                self._on_failure(InsoSessionStatus(InsoSessionOutcome.DEAD, "SESSION_IDENTITY_UNVERIFIED"))
+            raise
+        if status.outcome is InsoSessionOutcome.DEAD and self._on_failure is not None:
+            self._on_failure(status)
+        return status
+
+    def _authenticate(self) -> InsoSessionStatus:
         retry_page = None
         self.authenticated_page = None
         for attempt in range(5):
@@ -593,6 +606,8 @@ class InsoSessionGuard:
                 page, opened_here = _new_background_login_page(self._context()), True
             else:
                 page, opened_here = _existing_or_new_login_page(self._context())
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - an unusable page becomes a sanitized status
             _log.warning("INSO login page unavailable (%s)", _login_failure_code(exc))
             return InsoSessionStatus(
@@ -604,6 +619,8 @@ class InsoSessionGuard:
         _log.warning("the INSO session is being established by logging in")
         try:
             submitted = self._log_in(page)
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - any submit failure becomes an explicit status
             return InsoSessionStatus(
                 InsoSessionOutcome.DEAD,
@@ -611,6 +628,8 @@ class InsoSessionGuard:
             )
         try:
             proven = self._prove(page)
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - unknown proof failures are not retried
             return InsoSessionStatus(InsoSessionOutcome.DEAD, _login_failure_code(exc))
         if not proven:
@@ -620,6 +639,8 @@ class InsoSessionGuard:
         if self._reattach is not None:
             try:
                 self._reattach()
+            except PageTargetCleanupError:
+                raise
             except Exception:  # noqa: BLE001 - a failed reattach is reported, not raised
                 _log.warning(
                     "the INSO shell could not be re-leased after logging in",
@@ -656,6 +677,8 @@ class InsoSessionGuard:
         if str(getattr(page, "url", "")) != self._login_url:
             try:
                 bounded_browser_call(page, 'goto', self._login_url, wait_until='domcontentloaded', timeout=_LOGIN_FORM_TIMEOUT_MS)
+            except PageTargetCleanupError:
+                raise
             except Exception as exc:  # noqa: BLE001 - classify transport without exposing page text
                 raise InsoAuthenticationError(_login_failure_code(exc)) from None
         if _human_verification_required(page):
@@ -803,16 +826,21 @@ def _sms_challenge_present(page: Any) -> bool:
     try:
         locator = page.locator(_SMS_CHALLENGE_SELECTOR)
         count = bounded_browser_call(locator, 'count')
-    except Exception:  # noqa: BLE001 - a challenge we cannot read is treated as absent
-        return False
+    except PageTargetCleanupError:
+        raise
+    except Exception as exc:
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE") from exc
     if count == 0:
         return False
     if count > 1:
-        return True
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE")
     try:
         return bool(bounded_browser_call(locator, 'is_visible'))
-    except Exception:  # noqa: BLE001 - an unreadable challenge is assumed present
-        return True
+    except PageTargetCleanupError:
+        raise
+    except Exception as exc:
+        # Stop this login attempt without claiming a challenge we could not see.
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE") from exc
 
 
 def _valid_login(login: Any | None) -> bool:
@@ -979,6 +1007,10 @@ def attach_inso_research_session(
         )
         return InsoResearchSession(lease, playwright, browser_handle, ownership)
     except Exception:
+        if preserve_operation_page_on_failure and operation_page is not None and not acquired_here:
+            # The caller still owns the attachment and decides whether this
+            # known page can be closed or must be retained for review.
+            raise
         cleanup_page = opened_page or (
             operation_page if owns_operation_page and not preserve_operation_page_on_failure else None)
         try:

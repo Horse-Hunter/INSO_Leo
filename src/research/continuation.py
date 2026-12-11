@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from .contracts import ResearchInput
 from .icnet import IcNetResult
 from .market_contracts import MarketReadMode, MarketReadQuery, MarketReadResult
+from .service import search_ordinary_price
 from .source_contracts import (
     PRICE_SOURCES,
     EvidenceField,
@@ -87,7 +88,14 @@ class ResearchContinuation:
             def operation():
                 if self._order is None:
                     try:
-                        return adapter.search(item.mpn, item.quantity)
+                        brand = item.brand
+                        if (source is ResearchSource.FINDCHIPS and self._icnet is not None
+                                and (not brand or brand.strip().casefold() in {"", "unknown"})):
+                            evidence = self._icnet.source_result.evidence
+                            if any(field.key == "brand_source" and field.value == "ic.net"
+                                   for field in evidence.fields):
+                                brand = self._icnet.resolved_brand
+                        return search_ordinary_price(adapter, source, item.mpn, item.quantity, brand)
                     except Exception:
                         if source is ResearchSource.INSO:
                             raise

@@ -343,7 +343,6 @@ def test_a_login_page_that_did_not_load_is_not_a_human_challenge():
 
 @pytest.mark.parametrize("code", [
     "MANUAL_VERIFICATION_REQUIRED", "CREDENTIAL_REJECTED",
-    "AUTHENTICATION_REQUIRED", "SESSION_IDENTITY_UNVERIFIED",
 ])
 def test_a_real_login_verdict_still_stops_the_run(code):
     from src.launcher.inso_session import InsoAuthenticationError
@@ -358,3 +357,44 @@ def test_a_real_login_verdict_still_stops_the_run(code):
     assert raised.value.scope is FaultScope.GLOBAL_STOP
     assert raised.value.reason == "INSO_AUTHENTICATION_REQUIRED"
     assert operations._protected
+
+
+@pytest.mark.parametrize(("code", "expected", "error_type", "protected"), [
+    ("AUTHENTICATION_REQUIRED", "INSO_LOGIN_UNVERIFIED", "session", False),
+    ("SESSION_IDENTITY_UNVERIFIED", "INSO_OPERATION_NOT_CLOSED", "resource", True),
+])
+def test_quotation_entry_uses_actual_failure_class(code, expected, error_type, protected):
+    from src.launcher.backend import (
+        _is_transient_inso_session_failure,
+        _website_failure,
+    )
+    from src.launcher.inso_session import InsoAuthenticationError
+
+    def attach(*args, **kwargs):
+        raise InsoAuthenticationError(code)
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object(), attach=attach,
+    )
+    with pytest.raises(InsoAuthenticationError if error_type == "session" else V12Fault,
+                       match=expected) as raised:
+        operations.open("quote")
+    assert operations._protected is protected
+    if error_type == "session":
+        assert raised.value.__context__ is None
+        assert _is_transient_inso_session_failure(raised.value)
+        assert _website_failure(raised.value) == "INSO"
+
+
+def test_unconfirmed_page_cleanup_reaches_the_module_boundary_unchanged():
+    expected = PageTargetOwnershipError((ValueError("ownership could not be verified"),))
+
+    def attach(*args, **kwargs):
+        raise expected
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object(), attach=attach,
+    )
+    with pytest.raises(PageTargetOwnershipError) as raised:
+        operations.open("quote")
+    assert raised.value is expected

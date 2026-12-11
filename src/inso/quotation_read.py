@@ -29,8 +29,6 @@ from .session import InsoOperationAccess, SecurityViolation
 INSO_LOGIN_VIOLATION_CODES = frozenset({
     "MANUAL_VERIFICATION_REQUIRED",
     "CREDENTIAL_REJECTED",
-    "AUTHENTICATION_REQUIRED",
-    "SESSION_IDENTITY_UNVERIFIED",
 })
 
 try:
