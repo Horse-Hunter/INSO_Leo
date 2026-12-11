@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from src.research.contracts import ResearchInput
+from src.research.icnet import IcNetResult
 from src.research.market_contracts import MarketReadMode, MarketReadResult
-from src.research.source_contracts import PRICE_SOURCES, SourceOutcome
+from src.research.source_contracts import PRICE_SOURCES, EvidenceField, SourceOutcome
 from src.research.source_contracts import ResearchSource as S
 from src.research.tp import TpOffer
 from src.sheets.tp_brief import bind_tp_order
@@ -78,6 +79,32 @@ def test_tp_owner_single_fx_snapshot_and_no_ordinary_output(tmp_path, monkeypatc
     assert len(result.sources) == 6 and result.lowest.rmb == Decimal(14)
     assert result.second.rmb == Decimal(21)
     assert result.target_rmb == order.target_price * 7
+
+
+@pytest.mark.parametrize(("input_brand", "brand_source", "resolved", "expected"), [
+    ("UTC", "ic.net", "Other", "UTC"),
+    (None, "ic.net", "UTC", "UTC"),
+    ("unknown", "ic.net", "UTC", "UTC"),
+    (None, "unresolved", "Unproven", None),
+])
+def test_ordinary_findchips_uses_explicit_brand_or_proven_icnet_brand(
+    tmp_path, input_brand, brand_source, resolved, expected,
+):
+    service = _service(tmp_path / "unused.xlsx", _complete())
+    result = _result(S.IC_NET, SourceOutcome.SUCCESS, "9")
+    icnet = IcNetResult(replace(result, evidence=replace(result.evidence,
+        fields=(EvidenceField("brand_source", brand_source),))), resolved, "货多")
+    calls = []
+    adapter = SimpleNamespace(
+        search=lambda *_: pytest.fail("unfiltered Findchips search"),
+        search_for_brand=lambda mpn, qty, *, brand: (
+            calls.append((mpn, qty, brand)) or _result(S.FINDCHIPS, SourceOutcome.NO_VALID_PRICE)),
+    )
+    service._price_sources = (adapter, *service._price_sources[1:])
+    work = service.begin_detailed(ResearchInput("inq_test", "18N25", input_brand, 300, "A"), now=NOW)
+    work.accept_actor(MarketReadResult(S.IC_NET, MarketReadMode.ORDINARY, ordinary=icnet))
+    work.accept_owner(work.read_owner())
+    assert calls == [("18N25", 300, expected)]
 
 
 def test_out_of_order_wrong_thread_and_incomplete_finish_are_rejected(tmp_path):

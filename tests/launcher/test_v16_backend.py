@@ -81,6 +81,42 @@ def test_website_backoff_and_module_pause_leave_other_due_modules_ready(tmp_path
     assert not backend._stop.is_set()
 
 
+def test_unverified_quotation_login_defers_quotation_without_manual_wait(tmp_path, monkeypatch):
+    from src.launcher.inso_session import InsoAuthenticationError
+    from src.launcher.v13_quotation import V13QuotationOperations
+
+    backend, runtime, _ = prepared(tmp_path, monkeypatch)
+    monkeypatch.setattr(backend, "_notify_runtime_fault", lambda *args, **kwargs: None)
+    monkeypatch.setattr(backend, "_resolve_faults_after_success", lambda module: None)
+
+    def attach(*args, **kwargs):
+        raise InsoAuthenticationError("AUTHENTICATION_REQUIRED")
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object(), attach=attach,
+    )
+    assert runtime.claim_due_module() == "inquiry"
+    runtime.complete_module("inquiry")
+    assert runtime.claim_due_module() == "quotation"
+
+    def execute(module):
+        if module == "quotation":
+            try:
+                operations.open("quote")
+            except InsoAuthenticationError:
+                raise V12Fault(FaultScope.GLOBAL_STOP, "V13_INTERNAL_FAILURE") from None
+
+    backend._module_execute = execute
+    backend._run_independent_job("quotation")
+
+    next_due, _, paused = runtime.module_plans()["quotation"]
+    assert next_due > 0 and not paused
+    assert backend._state is RunState.RUNNING and not backend._stop.is_set()
+    assert "INSO" not in backend._site_manual_wait
+    assert runtime.claim_due_module() == "tp"
+    backend._run_independent_job("tp")
+
+
 def test_completed_row_cooldown_runs_due_modules_without_shortening_safety_wait(tmp_path, monkeypatch):
     backend, runtime, clock = prepared(tmp_path, monkeypatch)
     calls = []

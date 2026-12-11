@@ -993,7 +993,7 @@ def _purchase_command() -> PurchaseDraftCommand:
         market_minimum_reference_price=Decimal("8.5"),
         quotation_type="普通询价",
         purchaser="陈熙",
-        ai_input="DRV8833PWR      UNKNOWN      300",
+        paste_input="DRV8833PWR      UNKNOWN      300",
     )
 
 
@@ -1195,6 +1195,199 @@ def test_real_guard_factory_rebinds_after_lease_replacement(monkeypatch) -> None
     result = writer.prepare(_purchase_command())
     assert attempts == ["prepare"]
     assert result.reason_code is ReasonCode.CONTROL_NOT_FOUND
+
+
+@pytest.mark.parametrize(("blocked", "failure_reason", "preserved"), [
+    (None, None, False),
+    ("missing-session", "INSO_PURCHASE_ENTRY_SESSION_MISSING", False),
+    ("missing-credential", "INSO_PURCHASE_ENTRY_CREDENTIAL_UNAVAILABLE", False),
+    ("protected", "CDP_PAGE_PROTECTED", True),
+    ("unowned", "CDP_PAGE_OWNERSHIP_UNCONFIRMED", True),
+    ("close-unconfirmed", "CDP_PAGE_CLEANUP_UNCONFIRMED", True),
+    ("close-exception", "CDP_PAGE_CLEANUP_UNCONFIRMED", True),
+    ("create", "CDP_PAGE_CREATION_UNCONFIRMED", False),
+    ("login", "INSO_PURCHASE_ENTRY_CREDENTIAL_REJECTED", False),
+    ("ambiguous-login", "INSO_PURCHASE_ENTRY_AUTH_UNCONFIRMED", False),
+    ("challenge", None, True),
+    ("menu", "INSO_PURCHASE_ENTRY_SHELL_UNVERIFIED", True),
+    ("reattach", "CDP_PAGE_REATTACH_UNCONFIRMED", True),
+    ("new-owner", "CDP_PAGE_OWNERSHIP_UNCONFIRMED", True),
+    ("new-close-unconfirmed", "CDP_PAGE_CLEANUP_UNCONFIRMED", True),
+])
+def test_purchase_entry_and_module_cleanup(tmp_path, monkeypatch, blocked, failure_reason, preserved):
+    from src.launcher import inso_session
+    from src.workflow import WorkflowRuntime
+    from tests.launcher.test_runtime_safety_notice import NOW, harness
+
+    calls, reasons = [], []
+    old_page = SimpleNamespace(closed=False, url="https://yingsuo.alperp.cn/")
+    new_page = SimpleNamespace(closed=False, url="https://yingsuo.alperp.cn/")
+    old_page.is_closed = lambda: old_page.closed
+    new_page.is_closed = lambda: new_page.closed
+    new_page.goto = lambda *_a, **_kw: calls.append("retry-new-page")
+    neutral = SimpleNamespace(is_closed=lambda: False, url="about:blank")
+    browser = SimpleNamespace(is_connected=lambda: True)
+    context = SimpleNamespace(browser=browser, pages=(old_page, neutral))
+    browser.contexts = [context]
+
+    def close_old():
+        calls.append("close-old")
+        if blocked == "close-exception":
+            raise TimeoutError
+        old_page.closed = blocked != "close-unconfirmed"
+
+    def close_new():
+        calls.append("close-new")
+        new_page.closed = blocked != "new-close-unconfirmed"
+
+    new_page.close = close_new
+    session = SimpleNamespace(
+        owns_operation_page=blocked != "unowned",
+        operation_access=lambda: SimpleNamespace(operation_page=lambda: SimpleNamespace(page=old_page)),
+        close_owned_operation_tab=close_old,
+    )
+    backend, worker, _smtp = harness(tmp_path, monkeypatch)
+    backend._inso_session = None if blocked == "missing-session" else session
+    backend._inso_guard = None
+    backend._page_admission = launcher.PageResourceAdmission()
+    backend._site_manual_wait = set()
+    backend._keepalive_protected_targets = {"old"} if blocked == "protected" else set()
+    backend._page_target_id = lambda page: "old" if page is old_page else "new"
+    backend._research_ready = True
+    backend._inso_cdp_url = "http://127.0.0.1:9222"
+    backend._run_id = "test-run"
+    backend._browser_handle = SimpleNamespace(browser=browser,
+        disconnect=lambda: calls.append("detach"),
+        close=lambda: pytest.fail("must not close Chrome"))
+    monkeypatch.setattr(backend, "_inso_context", lambda: context)
+    monkeypatch.setattr(launcher, "CoreLoginBridge", lambda: SimpleNamespace(
+        login=lambda _: None if blocked == "missing-credential" else
+        SimpleNamespace(username="test", password="test")))
+    monkeypatch.setattr(launcher, "page_owner", lambda _page: "purchase-entry")
+    monkeypatch.setattr(launcher, "native_page_owner",
+                        lambda _page: "other" if blocked == "new-owner" else "purchase-entry")
+
+    def open_background(browser_arg, context_arg, *, timeout_ms, owner):
+        assert (browser_arg, context_arg, owner) == (browser, context, "purchase-entry")
+        assert old_page.closed and backend._inso_session is None
+        calls.append("open-new")
+        if blocked == "create":
+            raise launcher.PageTargetCreationUncertain(())
+        return new_page
+
+    def login(_guard, page):
+        assert page is new_page
+        calls.append("login-new")
+        if blocked in {"login", "challenge", "ambiguous-login", "new-close-unconfirmed"}:
+            raise launcher.InsoAuthenticationError({
+                "challenge": "MANUAL_VERIFICATION_REQUIRED",
+                "ambiguous-login": "AUTHENTICATION_REQUIRED",
+            }.get(blocked, "CREDENTIAL_REJECTED"))
+        return False
+
+    def bind(_endpoint, _handle, **kwargs):
+        assert kwargs["operation_page"] is new_page and kwargs["owns_operation_page"]
+        assert kwargs["preserve_operation_page_on_failure"]
+        calls.append("bind-new")
+        if blocked == "reattach":
+            raise launcher.SecurityViolation("test")
+        return SimpleNamespace(close_after_drain=lambda: None)
+
+    monkeypatch.setattr(launcher, "new_background_page", open_background)
+    monkeypatch.setattr(launcher, "attach_inso_research_session", bind)
+    monkeypatch.setattr(launcher.InsoSessionGuard, "_log_in", login)
+    monkeypatch.setattr(launcher.InsoSessionGuard, "_prove", lambda self, page: blocked != "menu")
+    monkeypatch.setattr(inso_session, "_LOGIN_RETRY_DELAYS", (0, 0, 0, 0))
+    monkeypatch.setattr(inso_session, "_human_verification_required", lambda _page: False)
+    monkeypatch.setattr(inso_session, "_is_login_page", lambda _page: False)
+    def login_problem(iid, reason):
+        reasons.append(reason)
+        backend._manual_review(iid, reason)
+
+    writer = launcher._LivePurchaseDraftWriter(
+        lambda: pytest.fail("test must not open a real draft"),
+        entry_guard_factory=lambda: backend._inso_purchase_session_guard(fresh=True),
+        login_problem=login_problem,
+    )
+    command = _purchase_command()
+    result = _recognized_draft(command)
+    monkeypatch.setattr(writer, "_prepare_once", lambda _command: calls.append("draft") or result)
+
+    if blocked is None:
+        assert writer.prepare(command) is result
+        assert calls == ["close-old", "open-new", "login-new", "bind-new", "draft"]
+        return
+    runtime = WorkflowRuntime(None, None, ())
+    runtime.configure_modules({"inquiry": 900, "quotation": 900})
+    assert runtime.claim_due_module() == "inquiry"
+    backend._module_runtime = runtime
+    backend._module_execute = lambda _module: writer.prepare(command)
+    monkeypatch.setattr(backend, "_cache_workbench", lambda **_: None)
+    assert backend._state is RunState.RUNNING and not backend._stop.is_set()
+    if failure_reason:
+        with pytest.raises((launcher.V12Fault, launcher.PageTargetCleanupError)) as failure:
+            backend._run_independent_job_scoped("inquiry")
+        assert failure.value.reason == failure_reason
+        if failure_reason.startswith("CDP_PAGE_"):
+            assert isinstance(failure.value, launcher.PageTargetCleanupError)
+            assert backend._state is RunState.GLOBAL_STOP and runtime.module_resource_failed
+        backend._runtime_error(failure.value)
+        assert reasons == [] and backend._site_manual_wait == set()
+        assert backend._runtime_stop_reason == failure_reason
+        item = next(f for f in backend._fault_diagnostics() if f.code == failure_reason)
+        assert "未分类故障" not in item.title
+        if failure_reason.startswith("CDP_PAGE_"):
+            assert item.site == "Browser/CDP"
+    else:
+        backend._run_independent_job_scoped("inquiry")
+        assert reasons == ["INSO：MANUAL_VERIFICATION_REQUIRED"]
+        assert backend._site_manual_wait == {"INSO"}
+        assert not runtime.module_resource_failed
+    assert "draft" not in calls
+    assert backend._inso_session is None
+    assert calls.count("close-old") <= 1 and calls.count("close-new") <= 1
+    if preserved:
+        assert not new_page.closed
+    if blocked in {"challenge", "menu", "reattach", "new-owner"}:
+        assert backend._keepalive_protected_targets == {"new"}
+    if blocked in {"login", "ambiguous-login"}:
+        assert new_page.closed
+    backend._release_idle_browser(force=True)
+    assert calls.count("detach") == 1
+    assert calls.count("close-old") <= 1 and calls.count("close-new") <= 1
+    assert backend._inso_session is backend._browser_handle is None
+    assert worker.run_due(now=NOW) == 1
+    with sqlite3.connect(backend._v12_store.database_path) as ledger:
+        [(message, raw_proof, delivery)] = ledger.execute("""
+            SELECT c.text_body, c.review_json, r.outcome
+            FROM workflow_v12_notification_commands c
+            JOIN workflow_v12_notification_recipients r USING (command_id)
+        """).fetchall()
+    assert delivery == "SENT" and worker.run_due(now=NOW) == 0
+    proof = json.loads(raw_proof)
+    if failure_reason:
+        assert proof["category"] == "runtime_stop"
+        assert failure_reason in message and "人工验证；" not in message
+        assert "Google操作页" not in message and "验证码" not in message
+    else:
+        assert proof["category"] == "runtime_login"
+        assert "INSO_AUTHENTICATION_REQUIRED" in message and "人工验证" in message
+
+
+@pytest.mark.parametrize("creation_raises", [False, True])
+def test_configured_entry_guard_never_falls_back_when_factory_fails(creation_raises):
+    def factory():
+        if creation_raises:
+            raise TimeoutError
+
+    writer = launcher._LivePurchaseDraftWriter(
+        lambda: pytest.fail("legacy draft fallback"),
+        session_guard_factory=lambda: pytest.fail("legacy guard fallback"),
+        entry_guard_factory=factory,
+    )
+    reason = "INSO_PURCHASE_ENTRY_FAILED" if creation_raises else "INSO_PURCHASE_ENTRY_GUARD_MISSING"
+    with pytest.raises(launcher.V12Fault, match=reason):
+        writer.prepare(_purchase_command())
 
 
 def test_restored_session_does_not_replay_failed_draft(monkeypatch) -> None:

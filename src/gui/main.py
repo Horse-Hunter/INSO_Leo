@@ -86,7 +86,12 @@ def _sanitized_line(record: logging.LogRecord) -> str:
                         if isinstance(runtime_chain, str)
                         and re.fullmatch(r"[A-Za-z_]{1,64}(?:<-[A-Za-z_]{1,64}){0,4}", runtime_chain)
                         else "")
-        return f"runtime fault reason={runtime_reason} cause={runtime_cause}{stage_suffix}{chain_suffix}"
+        runtime_trigger = getattr(record, "runtime_trigger", None)
+        trigger_suffix = (f" trigger={runtime_trigger}"
+                          if isinstance(runtime_trigger, str)
+                          and re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", runtime_trigger) else "")
+        return (f"runtime fault reason={runtime_reason} cause={runtime_cause}"
+                f"{trigger_suffix}{stage_suffix}{chain_suffix}")
 
     cycle = getattr(record,"cycle_id",None)
     scheduled = getattr(record, "scheduled_module", None)

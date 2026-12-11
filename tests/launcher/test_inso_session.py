@@ -5,19 +5,27 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.inso.session import SecurityViolation
+from src.inso.session import (
+    INSO_LOGIN_URL,
+    SecurityViolation,
+    is_inso_list_url,
+    is_inso_login_url,
+)
 from src.launcher.inso_session import (
     InsoAuthenticationError,
     InsoSessionGuard,
     InsoSessionOutcome,
     _existing_or_new_login_page,
     _list_page_is_authenticated,
+    _verified_shell_frame,
     attach_inso_research_session,
     ensure_inso_authenticated,
 )
 
 _LIST_URL = "https://yingsuo.alperp.cn/skins/etaoerp//InnerEnquiry/YeWuXJ/List.aspx"
-_LOGIN_URL = "https://yingsuo.alperp.cn/login.aspx?t=islogin"
+#: The production constant, so this fixture can never drift from the URL the
+#: guard actually navigates to (it moved from ``/login.aspx`` to ``/login``).
+_LOGIN_URL = INSO_LOGIN_URL
 _CHECKING_URL = "https://yingsuo.alperp.cn/skins/etaoerp/home/checking.aspx?gourl=x"
 
 
@@ -148,7 +156,9 @@ class FakeBrowserHandle:
 
 class FakePlaywright:
     def __init__(self, browser) -> None:
-        self.chromium = SimpleNamespace(connect_over_cdp=lambda _endpoint: browser)
+        self.chromium = SimpleNamespace(
+            connect_over_cdp=lambda _endpoint, *, artifacts_dir: browser
+        )
         self.stop_count = 0
 
     def start(self):
@@ -206,6 +216,42 @@ def test_explicit_owned_order_page_does_not_borrow_an_existing_shell():
     assert order_page.closed
     assert not context.pages[1].closed
     assert browser.connected and handle.close_count == 0
+
+
+def test_failed_purchase_reattach_keeps_page_and_attachment_for_caller():
+    context = FakeContext()
+    browser = FakeBrowser([context])
+    handle = FakeBrowserHandle(owned=True)
+    handle.browser = browser
+    handle.playwright = FakePlaywright(browser)
+    unverified_page = context.pages[0]
+
+    with pytest.raises(SecurityViolation, match="shell is not unique"):
+        attach_inso_research_session(
+            "http://127.0.0.1:9222", handle, cycle_id="purchase",
+            cycle_is_drained=lambda _: False, operation_page=unverified_page,
+            owns_operation_page=True, preserve_operation_page_on_failure=True,
+        )
+
+    assert not unverified_page.closed and not context.pages[1].closed
+    assert handle.disconnect_count == handle.close_count == handle.playwright.stop_count == 0
+
+
+@pytest.mark.parametrize("probe", ["count-error", "duplicate", "visibility-error"])
+def test_unreadable_sms_probe_does_not_claim_manual_verification(probe):
+    from src.launcher.inso_session import _sms_challenge_present
+
+    def count():
+        if probe == "count-error":
+            raise TimeoutError
+        return 2 if probe == "duplicate" else 1
+
+    def visibility():
+        raise TimeoutError
+
+    page = SimpleNamespace(locator=lambda _: SimpleNamespace(count=count, is_visible=visibility))
+    with pytest.raises(InsoAuthenticationError, match="LOGIN_PAGE_UNAVAILABLE"):
+        _sms_challenge_present(page)
 
 
 def test_fresh_login_never_selects_an_existing_inso_page(monkeypatch):
@@ -1065,3 +1111,83 @@ def test_a_shell_that_cannot_be_re_leased_after_login_is_dead() -> None:
 
     assert status.outcome is InsoSessionOutcome.DEAD
     assert status.reason_code == "SESSION_IDENTITY_UNVERIFIED"
+
+
+# -- The ERP's own URL change (measured live 2026-11-26) ---------------------
+#
+# The ERP moved its login document from ``/login.aspx`` to ``/login`` and its
+# inquiry list from ``/innerenquiry/yewuxj/list.aspx`` to ``/YeWuXJ/List``
+# (both old paths answer 302 to the new one). Every check used to test only the
+# old suffix, so the guard read a live login form as "already authenticated",
+# submitted nothing, clicked the menu, got the real list frame and still called
+# it "not the list". Five attempts, one ``AUTHENTICATED_SHELL_UNAVAILABLE``, and
+# a manual click on the page's own 登录 button was all it ever needed.
+
+
+@pytest.mark.parametrize("url", [
+    "https://yingsuo.alperp.cn/login?t=islogin",
+    "https://yingsuo.alperp.cn/login",
+    "https://yingsuo.alperp.cn/login/",
+    "https://yingsuo.alperp.cn/login.aspx?t=islogin",
+])
+def test_every_known_login_document_is_recognised(url):
+    assert is_inso_login_url(url) is True
+
+
+@pytest.mark.parametrize("url", [
+    "https://yingsuo.alperp.cn/",
+    "https://yingsuo.alperp.cn/home/work",
+    "https://yingsuo.alperp.cn/YeWuXJ/List",
+])
+def test_authenticated_pages_are_not_login_documents(url):
+    assert is_inso_login_url(url) is False
+
+
+@pytest.mark.parametrize("url", [
+    "https://yingsuo.alperp.cn/YeWuXJ/List?h=678&w=1536",
+    "https://yingsuo.alperp.cn/innerenquiry/yewuxj/list.aspx",
+    "https://yingsuo.alperp.cn/skins/etaoerp//InnerEnquiry/YeWuXJ/List.aspx",
+])
+def test_every_known_inquiry_list_document_is_recognised(url):
+    assert is_inso_list_url(url) is True
+
+
+def test_a_login_form_is_never_read_as_an_authenticated_list():
+    context = FakeContext(shell_pages=0)
+    page = FakePage(context, shell=False)
+    page.main_frame.url = "https://yingsuo.alperp.cn/login?t=islogin"
+    page.renders_list = True  # even a page that claims markers on that URL
+
+    assert _list_page_is_authenticated(page) is False
+
+
+def test_the_relocated_login_form_is_submitted_instead_of_trusted():
+    """A form at ``/login`` must be filled and submitted, not assumed live."""
+
+    context = FakeContext(shell_pages=0)
+    page = _LoginPage(context)
+    page.main_frame.url = "https://yingsuo.alperp.cn/login?t=islogin"
+
+    status = _guard(page).ensure_authenticated()
+
+    assert status.outcome is InsoSessionOutcome.RESTORED
+    assert page.clicks == 1
+    assert page.values == {
+        "username": "synthetic-user",
+        "password": "synthetic-password",
+    }
+
+
+def test_the_relocated_inquiry_list_frame_is_the_shell():
+    """The frame the home menu opens at ``/YeWuXJ/List`` is the shell, not a stranger."""
+
+    context = FakeContext(shell_pages=0)
+    page = FakePage(context, shell=False)
+    page.main_frame.url = "https://yingsuo.alperp.cn/"
+    page.shell_frame = FakeFrame(
+        "https://yingsuo.alperp.cn/YeWuXJ/List?h=678&w=1536", shell=True
+    )
+    page.frames = [page.main_frame, page.shell_frame]
+    context.pages = [page]
+
+    assert _verified_shell_frame(page, context) is page.shell_frame

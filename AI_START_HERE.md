@@ -2,6 +2,12 @@
 
 **An interrupted CEO or Executor is replaceable without the prior conversation.** Only live systems and canonical repo records are authoritative; this file is the small routing map.
 
+**Version routing:** read [three-branch policy](docs/BRANCH_POLICY.md). `develop` is the integration line; `main` only after **explicit Owner sign-off following real trial**; `release/previous` holds rollback source. **The 2026-12-11 Owner-authorized release is V1.7 on `main`, with approved source `f7a83c8f`.** `release/previous` identifies V1.6 (`d954e0a5`). See the [release handover](control-room/CEO_HANDOVER.md). Do not auto-promote after deployment.
+
+## Branch selection (mandatory)
+
+GitHub opens `main` by default. **Every new CEO/Executor must explicitly select `develop` first**, then open this current entry file and [BRANCH_POLICY](docs/BRANCH_POLICY.md). `main` is the production baseline, **not** a management entry point or the newest deployment candidate. Do **not** copy rules/code from a branch without checking its SHA, or fast-forward `main` because a trial build was deployed. When in doubt, list branch SHAs before reading.
+
 ## Mandatory 90-second recovery
 
 1. Read [AGENTS.md](AGENTS.md) and [CEO_HANDOVER.md](control-room/CEO_HANDOVER.md).

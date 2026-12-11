@@ -1,4 +1,252 @@
-# CEO 最新权威状态（2026-11-21）：RFQ-024 已审核结案
+# V1.7 正式晋升 · 2026-12-11
+
+Owner 授权 V1.7 晋升，CEO 复核隔离执行方案。已审核候选证据通过 PR #15 合入 `develop`。`main` 的正式版本由标签 `release/v1.7-official-20261211` 追溯，上一正式版 V1.6（`d954e0a5`）对应 `release/previous`。候选四棵源码与验证树及历史工作树隔离证据见 [CEO 交接](CEO_HANDOVER.md)。
+
+RFQ-028 保持结案。RFQ-029 采购前台事件的直接触发、Chrome 使用中的自然采购焦点、22:15 报价停机的底层触发、Google 登录挑战原因和登录启动任务的冷启动表现仍按既有记录观察。
+
+---
+
+# RFQ-028 · Chrome 前台与焦点（2026-12-05）— 已结束，转入自然观察
+
+**CEO 最终审核 `PASS_WITH_OBSERVATION`。** 生产保留 V1.7 EXE `27bcbd110eecbb0c67e6fb0bee16e55f325dbba7ea152847507c88838e546dd9`，11:22:10 CST 启动。已核验装机 2,876 个文件和 EXE 内 135 个源码模块与 `e0147b00:src` 对应，源码通过 [PR #14](https://github.com/Horse-Hunter/INSO_Leo/pull/14) 集成至 `develop`。本次收尾不触发生产重新部署。
+
+报价轮复用上一笔 ERP 只读页，导航重新核验登录时触发 Chrome 原生离页确认并抢前台。最终处理为安全回收旧只读页后再开新后台页，保留逐笔登录、菜单和身份核验。12 月 5 日 11:22 启动轮及 11:37:24–11:38:14 CST 自然轮均完成询价、报价、TP，Edge 持续在前台、Chrome 保持最小化，两轮零前台与选中标签变化。历史调度空窗由 Owner 主动停机解释。
+
+用户在前台使用其他 Chrome 标签页和长时间运行转自然观察。Google 登录挑战原因仍为 `UNKNOWN`，只增加脱敏诊断。旧有单行报价输入写入告警仍按告警处理，新的无人值守采购结果待实际发生后核实。回退须另行评估，旧焦点试装版曾复现问题。`main` 和 `release/previous` 保持原指针，历史备份保留。
+
+[CEO 审核](RFQ-028/REVIEW.md) · [执行记录](RFQ-028/EXECUTION_LOG.md) · [交付报告](RFQ-028/FINAL_REPORT.md)
+
+---
+
+# RFQ-027 · ERP 迁移修复 + 两笔真实采购（2026-12-03）— 已结束
+
+当前状态 **`INSTALLED / TWO_ORDERS_PURCHASED / SCHEDULER_HEALTHY / MERGED_TO_DEVELOP`**。ERP 于 12-02 迁移的三处接口/路由已全部修好（查重选择接口、客户询价列表接口、表单粘贴页 `/product/Import`；服务端建单页 `/YeWuXJ/Import` 仍显式禁止）。候选 r5 就地装入 V1.7：EXE `91e8048a…b09f3`，清单 r5 `26946993…e823`，2872 项 `VERIFY_RESULT = PASS`。Owner 逐笔触发后，SHAHAB/149 → ERP 单据 **6050405**（`XJ-261203-152002`）、SHAHAB/150 → **6050409**（`XJ-261203-152006`），ERP 各 1 张无重复，Sheets 两行均回写「发给采购」，台账 `SAVED`，今日误告警 0 封；inquiry 由 570s 失败降为 5.28s 成功。**PR #12 已按正常检查合入 develop（`33e2bafa`）**，`develop:src` 树与 r5 构建树一致。`main` 仍 V1.6，`release/previous` 未动，生产未重启。任务转入正常生产观察：自然到达的新单按原流程自动处理，未观测前的无人值守采购不作结论。[CEO 验收报告](RFQ-027/CEO_REPORT.md) · [执行记录](RFQ-027/EXECUTION_LOG.md) · [最终报告](RFQ-027/FINAL_REPORT.md)
+
+---
+
+# RFQ-026 · V1.7 临时文件治理（2026-11-30）
+
+当前状态 `TEMP_HYGIENE_REVIEW_PASS / INSTALL_BLOCKED / PRODUCTION_NOT_VERIFIED`。Owner 已转发 CEO 的 `PASS_WITH_BASELINE_EXCEPTION` 并授权就地安装。候选清单 2,876 项全部匹配。装机 EXE 仍为 RFQ-025 r3。当前执行环境无法进入生产 Windows 用户上下文完成 DPAPI 测试，也无法核实生产进程和在途状态。安装及生产观察待续。[审核记录](RFQ-026/REVIEW.md) · [执行记录](RFQ-026/EXECUTION_LOG.md) · [最终报告](RFQ-026/FINAL_REPORT.md)
+
+---
+
+# RFQ-026 · V1.7 临时文件治理（2026-11-29）
+
+状态：REVIEW_REQUIRED。装机程序仍在运行。执行分支已发布候选源码，完整回归唯一失败在装机基线复现（Windows DPAPI）。[交付报告](RFQ-026/FINAL_REPORT.md) · [执行记录](RFQ-026/EXECUTION_LOG.md)
+
+---
+
+# Executor 2026-11-25：25 小时静默停摆已修（页面失败不再停机 + 停机必发邮件）
+
+**状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / STOP_ALWAYS_MAILED`**
+
+- **事故**：11-24 20:52 报价轮次 `InsoAuthenticationError(AUTHENTICATED_SHELL_UNAVAILABLE)` →
+  被当成全局停止，程序静默 25 小时；**存在通知记录但被 `RUNTIME_STOP_UNVERIFIED` 抑制**（0 次尝试）。
+- **根因一**：`InsoAuthenticationError` 继承 `SecurityViolation`，模块边界对任何 SecurityViolation
+  直接停。而 `AUTHENTICATED_SHELL_UNAVAILABLE` 是"登录后的外壳页没拿到"。现在只对 4 个真人码停，
+  页面/连接族走既有站点推迟（有界退避）。
+- **根因二**：停机证据的兜底码 `V12_INTERNAL_FAILURE` 含数字，过不了 review 的 `[A-Z_]{1,64}`，
+  于是永远被抑制（11-14 起就有）。改为 `INTERNAL_FAILURE_UNCLASSIFIED`，并在包装码不可记录时
+  从原因链取真实码（本次记 `AUTHENTICATED_SHELL_UNAVAILABLE`）。
+- **根因三**：INSO 受阻时若没有待采购订单，一条通知都不建。现在退化到程序级通知
+  （45 分钟、每轮故障一次、恢复即取消、只发 Owner）。
+- **生产验证**：23:05 同一失败重现 → `INSO_WAITING_RECOVERY` + `quotation phase=deferred`（不再停）；
+  同时生成 `【需要处理】INSO业务持续受阻`（`resource_stop`，`CURRENT_REVIEW_PENDING` = 正在等 45 分钟）。
+- **回归**：`4398 passed / 0 failed / 1 skipped`；反证两条（兜底码回退→邮件 0 封；关掉 INSO 退化→测试失败）。
+- **构建/安装**：`4f3f86ba…4f80`（8,514,010 B，清单 `18b08d76…0d95`），就地 `INSTALL_RESULT = PASS`，
+  旧版 `.prev-20261125T150205Z`，快照 `RFQ-025-pre-r9-20261125T150104Z`（库校验 PASS）。
+- **运行**：PID 140236 + 141460，23:02 起；`main` 仍 V1.6，V1.7 未晋升。
+
+---
+
+# 此前（11-23 晚）：按 CEO Review 修正通知的两个边界
+
+**状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / REAL_PURCHASE_VERIFIED / BROWSER_BLOCK_NOTICE_ON`**
+
+CEO Review `CHANGES_REQUESTED`，两条都属实，已按"只修边界"处置，未回滚运行中的 V1.7。
+
+- **边界一：阈值原本是"周期数"，会被两个模块提前凑够。** `completed_cycles` 收集 `cycle_id`，
+  而 inquiry 与 quotation 的 `cycle_id` 不同，同一刻钟两次失败就算两条 → 可能 15~20 分钟就触发。
+  现在改为量**同一次故障的持续时长**：证据带 `blocked_since`（故障起点，恢复即清），派发时要求
+  `now - blocked_since >= 45 分钟`；事件仍 active 时跨重启继承原起点，所以量的是故障不是进程。
+- **边界二：原本必须有待采购订单。** 浏览器卡死时若只有报价任务、或没有待采购订单，证据根本建不起来。
+  现在 Browser/CDP 用**程序级证据**（`category=resource_stop`、无 `inquiry_id`），
+  仍走同一个 `notify_runtime_fault` 账本、同一套 incident 去重、同一个 Owner 收件人，没有第二套系统。
+- **没变的**：只通知一次（SENT 不可变）、恢复后取消、Google 仍三小时、SENT/UNKNOWN 保护；
+  "关窗"建议只挂在这一个确认的 Browser/CDP 等待故障上，未外扩到其他页面错误。
+- **回归**：`4382 passed / 0 failed / 1 skipped`；新的通知用例 6 条（可控时钟），两处各做过反证。
+- **重装**：`a5b9e498…2dc5`（8,512,677 B，清单 `845fe377…d79c`），就地切换 `INSTALL_RESULT = PASS`，
+  旧版留 `INSO_V1.7.exe.prev-20261123T130811Z`；停机前发现 `-wal` 未收敛，先 checkpoint + integrity_check 再备份。
+- **运行**：PID 101212 + 104084，21:08:47 起。
+- **环境注意（与本次改动无关）**：21:11 起本机到 `sheets.googleapis.com` 走代理 **502 Bad Gateway**
+  （ERP 200、百度 200），inquiry/quotation 按规则推迟，tp 正常。需 Owner 检查代理节点。
+
+---
+
+# 此前（下午）：浏览器通道持续受阻现在会通知 Owner
+
+**状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / REAL_PURCHASE_VERIFIED / BROWSER_BLOCK_NOTICE_ON`**
+
+- **Owner 决定：** 第五阶段汇报里"浏览器卡死 2 小时 21 分无人知晓"一条同意改；V1.7 **暂不晋升** `main`。
+- **原设计为何一定不发：** `WAITING_RECOVERY` 的 `needs_owner` 只在三小时升级时为真，而 Browser/CDP
+  被显式排除在三小时之外，于是 `review_reason` 第一道门槛直接判 `EVENT_NOT_CURRENT`。
+  11-22 那条证据正是 `needs_owner=False` + `completed_cycles=2` + `recovered_at` 已落地。
+- **改法：** Browser/CDP 的 `needs_owner` 不再等三小时；通知仍受 `completed_cycles >= 3`
+  （约 45 分钟）与"派发时仍在停摆"两条约束 —— 卡一两轮就好的不发、发之前已恢复的取消。
+- **文案纠正：** 原"处理"建议写着"不要关闭该 Chrome"，与实际有效处置相反；邮件与诊断都改为
+  "关闭该 Chrome 的窗口（不必强杀进程、不要换配置），程序下一轮自行继续"。
+- **作用域：** 只有 Browser/CDP；Google 等待类仍按三小时规则（有用例守住），收件人仍只有 Owner。
+- **回归：** `4380 passed / 0 failed / 1 skipped`；新增 4 条用例，去掉改动后第一条以 `0 == 1` 失败。
+- **重装：** `c796b705…ff6e`（8,511,862 B，清单 `5e2dfe9a…1e4e`），就地切换 `INSTALL_RESULT = PASS`；
+  旧版留 `INSO_V1.7.exe.prev-20261123T082603Z`；快照 `RFQ-025-pre-r6-20261123T082453Z`（含库校验 PASS）。
+- **运行：** PID 101176 + 100144，16:26 起三个模块各一轮、零 ERROR。
+- **未动：** `main` 仍 V1.6（`d954e0a5`），`release/previous` 未动，V1.7 未晋升（Owner 明确暂不晋升）。
+
+---
+
+# 此前：真实采购已成交；CDP 卡死与两处误报已处理
+
+**状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / REAL_PURCHASE_VERIFIED`**
+
+- **第一笔真实采购成交（V1.7 端到端）**：`inq_7bd2f5…`，SHAHAB 第 145 行，
+  `AMPLA1004S-R22MT` / `Abracon` / `60`，11-22 23:06 完成。重复检查 `repeated=0`；
+  录单走粘贴预览核对；保存并发送走 `#btnSave2`；**ERP 对账回读 `RECONCILIATION_CONFIRMED_SAVED`**；
+  Sheets 回写 `GOOGLE_WRITE … SETTLED`；purchase 行 41、工作项 `COMPLETED`。
+  这单在成交前被 CDP 卡死推迟过，恢复后自行续跑完成 —— "推迟→恢复→继续"也被验证。
+- **CDP WebSocket 卡死（20:43–23:04）**：HTTP 端点正常，但浏览器级 WS 握手 15 s / 60 s 均超时。
+  程序按设计推迟轮次、不全局停止、不杀 Chrome；Owner 关闭 Chrome 窗口后自动恢复，订单未丢。
+  期间未外发告警：证据里 `active=False`、`recovered_at` 已落地 → `EVENT_NOT_CURRENT` 抑制（既有策略，未改）。
+- **修复一（`6b5e6e20`）**：`LOGIN_PAGE_UNAVAILABLE` 不再被当成"需要人工验证"。
+  模块层本来就能正确分类，是报价适配器抢先包成了全局停止；现在只有 4 个真验证码/凭据码才停。
+- **修复二（`6a5104cf`）**：header 行的"已跳过"原因原本每轮重复写，
+  `inq_9886…` 累计 499 条 `HUMAN_RESOLUTION_RECORDED`；改为只记一次，告警清理仍每轮执行。
+  生产实测新构建首轮后该单事件数仍为 499。
+- **回归**：`4376 passed / 0 failed / 0 errors / 1 skipped`；ruff 仍只有 3 条既有 F811。
+- **重装**：`6674f37b…dc03`（8,511,663 B，清单 `2291898c…77fb`），就地切换 `INSTALL_RESULT = PASS`；
+  旧版留 `INSO_V1.7.exe.prev-20261123T034618Z`；整目录快照 + 库校验 `PASS`
+  （`dist\release-backups\RFQ-025-pre-r5-20261123T034455Z`，`purchase_rows = 41`）。
+- **运行**：PID 102276（GUI）+ 102836（watcher），11:47 起 inquiry/quotation/tp 各一轮、零 ERROR。
+- **未动**：`main` 仍 V1.6（`d954e0a5`），`release/previous` 未动，V1.7 未晋升；V1.6 目录一个字节未改。
+
+---
+
+# 此前：误报“INSO 需要人工验证”已定位并修复，V1.7 已重装重启
+
+**状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / FALSE_AUTH_ALARM_FIXED / REAL_PURCHASE_NOT_YET_VERIFIED`**
+
+- **事故：** 11-22 07:27 报价轮次失败后抛 `INSO_AUTHENTICATION_REQUIRED`，GUI 显示“INSO 需要人工登录/验证”，
+  整轮停止 82.5 分钟；Owner 到 INSO 查看**并不需要验证**。恢复后同一个会话读完了同样的 47 条，
+  全程没有任何登录尝试。
+- **根因：** `InsoQuotationReader` 把**任何** `SecurityViolation` 都当成登录失效，而这条路径上的
+  `SecurityViolation` 全部来自租约/页面身份（`verified shell page is closed`、`page identity changed`、
+  `operation identity is required` …）。页面问题被冒充成登录问题，才让 Owner 去查了一个不存在的验证码。
+- **修复：** 只按原因码判定登录失效（`MANUAL_VERIFICATION_REQUIRED` / `CREDENTIAL_REJECTED` /
+  `AUTHENTICATION_REQUIRED` / `SESSION_IDENTITY_UNVERIFIED`），其余转成既有的“本次读取未结算、单独重试”；
+  `_reopen()` 不再整轮停止而是走全新页面路径；`close()` 保留页面仍停止但改报 `INSO_OPERATION_NOT_CLOSED`；
+  诊断文案明确写“这不需要你去做登录或验证码”。真挑战/密码被拒仍全局停止（三种挑战用例覆盖）。
+- **回归：** `4371 passed / 0 failed / 0 errors / 1 skipped`；安装门禁 `checks = 202 PASS`。
+- **重装：** 源码变更后重建（`67cede70…da05`，清单 `cd085807…f2c0`），就地切换安装
+  `INSTALL_RESULT = PASS`，旧 EXE 保留为 `INSO_V1.7.exe.prev-20261122T063011Z`，
+  另有快照 `dist\release-backups\RFQ-025-pre-v17fix-20261122T062633Z`（程序+数据库+报告）。
+- **运行：** PID 90384（GUI）+ 90508（watcher），14:31 起 inquiry/quotation 正常，零 ERROR。
+- **顺带修掉：** 备份脚本与数据库校验脚本里各自的 `INSO_V1.6.exe` 硬编码（后者会漏掉 V1.7 进程，
+  等于产出假的“已停机”证明）。
+
+---
+
+# 此前：V1.7 已安装并正常生产运行；真实采购尚未验证
+
+**状态：`V1_7_INSTALLED / PRODUCTION_RUNNING / REAL_PURCHASE_NOT_YET_VERIFIED`**
+（`main` 仍是 V1.6；V1.7 未晋升。回归与安装细节见
+[RFQ-025/EXECUTION_LOG.md](RFQ-025/EXECUTION_LOG.md) 第 14–21 节。）
+
+入口：[RFQ-025/TASK_SPEC.md](RFQ-025/TASK_SPEC.md) → [EXECUTION_LOG.md](RFQ-025/EXECUTION_LOG.md) →
+[FINAL_REPORT.md](RFQ-025/FINAL_REPORT.md) → 证据 [`docs/evidence/rfq025/`](../docs/evidence/rfq025/)。
+
+- **22 条 TP 失败＝测试时基问题，不是回归。** TP 按"上月同日"算截止，夹具订单固定 `2026-10-20`，
+  省略 `now` 的调用点读墙上时钟 → 在 `2026-11-21` 运行时被自己的夹具判过期。修法：给合成 `TpCycle`
+  传 `clock=lambda: NOW`，并让 `_run()` 全流程只用一个时间基准（原来 `claim` 还拿原始 `now`，自相矛盾）。
+  TP 规则、一个月限制、订单日期、用例一条没动。
+- **粘贴两处收尾：** 三列表达不了的订单改走既有单笔无效输入通道（不再中断整轮）；
+  新增 `prepare-paste-layout`，默认只读 `#cmb0..2`/`#combox101`，不一致时用弹窗自带下拉改回，改不回即拒。
+- **回归：** `4365 collected / 4364 passed / 0 failed / 0 errors / 1 skipped`。ruff 仍只有 3 条既有 F811。
+- **安装：** `-FreshInstall` 装到 `dist\INSO_V1.7`，`INSTALL_RESULT = PASS`；
+  EXE `6e258a50…c780`，2,872 文件逐项复核；`runtime` 是 Junction → `dist\INSO_V1.4\runtime`。
+  **V1.6 目录一个字节未动**（`9a0cb3d3…2710`），另有快照 + 数据库备份在
+  `dist\release-backups\RFQ-025-pre-v17-20261121T132826Z`。
+- **生产：** PID 85452（GUI）+ 84368（watcher），inquiry/quotation/tp 均按 900 s 跑完至少一轮，
+  零 ERROR、零 Sheets 故障。桌面入口已换成 `INSO V1.7（最新版）`，原 V1.6 快捷方式改名"旧版，仅回退用"。
+- **真实采购：未发生**（无合法待处理订单；最新状态全为 `PURCHASE_RECORDED`/`HUMAN_COMPLETED`）。
+  purchase 行数 40 与装前一致，hold 3 条原样，open write intents 0。不造单、不重发。
+- **未验证：** 真实"保存并发送"与 ERP 单据/Sheets 回写的最终业务验收；等自然出现合法订单。
+- **安装脚本：** `-PreviousExeName` / 候选 EXE 名从清单读取 / 进程门禁同查新旧两名 / 回滚先删候选 EXE /
+  新增 `-FreshInstall` / 数据库门禁抽成 `Assert-DatabaseReport`；门禁测试 `checks = 202 PASS`。
+
+---
+
+# 此前：V1.7 粘贴录单已实现、实测并构建候选（第二阶段，CEO 已 PASS）
+
+**状态：`V1_7_IMPLEMENTED / LIVE_DRAFT_VERIFIED / RELEASE_CANDIDATE_READY / READY_FOR_CEO_REVIEW`**
+（回归结果见本节末与 [RFQ-025/EXECUTION_LOG.md](RFQ-025/EXECUTION_LOG.md) 第 12 节。）
+
+入口：[RFQ-025/TASK_SPEC.md](RFQ-025/TASK_SPEC.md) → [EXECUTION_LOG.md](RFQ-025/EXECUTION_LOG.md) →
+[FINAL_REPORT.md](RFQ-025/FINAL_REPORT.md) → 证据 [`docs/evidence/rfq025/`](../docs/evidence/rfq025/)。
+
+- **做了什么：** 把 `CoordinatorPurchaseDraftWriter.prepare()` 的五个 AI 步骤换成 INSO 原生粘贴：
+  `open_paste_entry → assert_paste_preview_fresh → set_paste_data → run_paste_import →
+  read_paste_preview → validate → commit_paste_entry`。输入改为 `型号|数量|品牌`。其余业务一律未动。
+- **生产路径不再依赖 AI：** `src/inso/purchase_writer.py` 内已无 `Import_ai.aspx` / `#ai_import_` /
+  `ai-recognize` 任何引用（有源码守卫测试）。真实运行中 AI 端点请求数为 **0**。
+- **真实页面验证（生产代码路径，非探针）：** 一次单笔 + 一次同页连续两单，均 `AI_RECOGNIZED`；
+  型号/品牌/数量回读一致；解析请求恰 1 次；`#BillID` 始终为空；两个真实缺陷在过程中被修掉
+  （跨帧 `filter(has=…)`、旧的页面级关窗回退会误关单据）。
+- **保留的历史标识：** `PurchaseOutcome.AI_RECOGNIZED`、`ReasonCode.AI_RECOGNITION_MISMATCH`、
+  `EventType.AI_RECOGNITION_*` 是 SQLite/事件目录里的持久值，未改名（需数据迁移）；用户可见文案已改为"粘贴录单"。
+- **未做：** 未安装、未覆盖 `dist/INSO_V1.6`、未重启生产、未发任何真实采购单、未点 `保存`/`保存并发送`。
+  V1.7 仍是前瞻版本，未经 Owner 验收不得晋升 `main`。
+- **回归：** 冻结后全量 `4359 collected / 4336 passed / 22 failed / 1 skipped`。22 条失败全在 TP 模块，
+  同一根因（`TpCycle.read_orders('test')` 读不到订单），改动文件里没有一条 TP/Google 模块，
+  且在未改动的 `develop` 上同样复现 —— 记为既存失败集合，未删未跳。
+- **候选：** `INSO_V1.7.exe` 8,508,798 B / SHA256 `5707b9c5…f253` / 2,872 文件 / 清单 `27d46b1c…3f9a`；
+  `RELEASE_SCAN_OK`、`--self-check` 0、`--idle-self-check` `gui_rendered: true`。**未安装。**
+- **版本：** 标识已升到 1.7（`app_paths`、`backend` 的独立调度判定、spec、构建脚本）。
+  候选 EXE 路径/哈希见 FINAL_REPORT 与 `docs/evidence/rfq025/`。
+
+---
+
+# 此前：V1.6 已晋升为现版；V1.7 基线就绪；粘贴录单嗅探完成（CEO 一阶段 PASS）
+
+**状态：`V1_6_PROMOTED_TO_MAIN / V1_7_BASELINE_READY / PASTE_SNIFF_COMPLETE / NO_BUSINESS_EFFECT`。**
+入口：[RFQ-025/TASK_SPEC.md](RFQ-025/TASK_SPEC.md) → [EXECUTION_LOG.md](RFQ-025/EXECUTION_LOG.md) →
+[FINAL_REPORT.md](RFQ-025/FINAL_REPORT.md) → 脱敏页面证据 [`docs/evidence/rfq025/paste-import-sniff.md`](../docs/evidence/rfq025/paste-import-sniff.md)。
+
+- **三条长期线（本轮实测）：** `main` = `d954e0a5`（Owner 验收的 V1.6，`be9d0a51..d954e0a5` 纯快进）；
+  `develop`（**首次真正包含 V1.6 源码**的 V1.7 基线，合并提交 `d2473a2a`，tip 见 `git log develop`）；`release/previous` = `d244241e`
+  （**故意未动**，仍 `NOT_VERIFIED` —— 本项目没有经 Owner 验收的上一正式版，用 V1.1 顶替即伪造回退关系）。
+  晋升前指针全部冻结为 annotated tag：`release/v1.6-official-20261121`、`release/v1.1-main-superseded-20261121`、
+  `release/previous-superseded-20261121`、`preserve/sheets-v1-local-main-c3a597d9`。
+- **重要事实修正：** 晋升前的 `develop` 建于 `9ad9ccb8`（11-14），此后只有政策/文档 14 个提交，
+  **不含 RFQ-017…024 的任何业务修复**。本轮以合并把 V1.6 源码带入；`src/`、`tests/` 合并后与 `d954e0a5` 逐字节相同。
+- **V1.7 目标（Owner）：** 用 INSO 原生"粘贴"替换 AI 录单。已查清：`#product_import_`（粘贴）与
+  `#ai_import_`（AI录单）是同一行兄弟按钮；粘贴页默认映射前三列即 `型号/数量/品牌`、分隔符默认 `竖线('|')`；
+  "保存数据"=`pasteImport(1)` 为**纯客户端回填**（无 AJAX、无 BillID、不发采购），且被 `importPreviewReady` 强制"先预览后保存"。
+  **必须避开**列表页批量导入弹窗（同名"粘贴导入"，其"保存数据"是 `Import()` → 服务端 `action=Import` 并建单）。
+- **真实链路已跑通（Owner 停机授权后）：** 登录 → 业务询价 → `新增` → `粘贴` → 写 `型号|数量|品牌` →
+  `导入` → 读预览 → `保存数据` → 父表单行写入 → `返回列表` 关闭。实测：`新增` 不建单（`#BillID` 为空）；
+  `导入` 只发 1 次 `POST import.ashx?action=PasteImport`；**`保存数据` 零非 GET 请求**；型号逐字节保持；
+  ERP 自动补 `ProductID=P1463619`；事后列表无 11-21 新单。**未点 `保存`/`保存并发送`。**
+- **实现约束（实测得出）：** `Qty` 在缓存里是字符串 `"200"` → 必须转 `int` 并校验 `>0`；
+  等待条件用"预览行数 + `#win_btn__dialog12` 解禁"，禁止固定睡眠；弹窗关闭是隐藏，判断看可见性。
+- **下一轮（待 Owner 指令，不自动开工）：** `workbuddy/v17-native-paste` 从 `develop` 起；
+  只改 `prepare()` 的 AI 五步为粘贴五步；`src/` 至今零改动。实现阶段如需现场跑通，仍须停机或维护窗口（登录改写共享 `erp_token`）。
+- **生产未受影响：** 未停机、未重启、未覆盖 V1.6；采集期间 10:43:07–10:43:10 inquiry 轮次仍 completed，
+  `fatal.log` 0 字节，PID 56032/75380 未变，唯一 `runtime fault` 仍是 2026-11-20 14:29 那条已结案的。
+  真实链路实测（Owner 停机后）全程无新 cycle 行，脚本未与生产调度并行。
+
+---
+
+# 此前状态：RFQ-024 已审核结案（结论仍有效，非当前最新动作）
+
 
 **结论：`RFQ024_SOURCE_AND_EVIDENCE_PASS / PRODUCTION_RUNNING_EXECUTOR_REPORTED / NO_PENDING_QUOTE_EXECUTOR_REPORTED / REVIEW_CLOSED`。** [CEO 最终 REVIEW](RFQ-024/REVIEW.md)；[现场摘要](RFQ-024/CEO_SYNC_20261121.md)。保留正常运行版本，无新开发、发布、停机或重放任务。历史 RFQ-021/022/023 审核状态不再是当前生产状态。
 

@@ -11,8 +11,9 @@ def application_name() -> str:
     """Use the validated frozen product name; source dashboards keep their label."""
     name = Path(sys.executable).stem
     return name if getattr(sys, "frozen", False) and name in {
-        "INSO_V1.1", "INSO_V1.2", "INSO_V1.3", "INSO_V1.4", "INSO_V1.5", "INSO_V1.6"
-    } else "INSO_V1.6"
+        "INSO_V1.1", "INSO_V1.2", "INSO_V1.3", "INSO_V1.4", "INSO_V1.5",
+        "INSO_V1.6", "INSO_V1.7",
+    } else "INSO_V1.7"
 
 
 def app_root(*, module_file: str | Path | None = None, frozen: bool | None = None,
@@ -42,3 +43,10 @@ def runtime_config_path(name: str, *, root: str | Path | None = None) -> Path:
 def resolve_app_path(path: str | Path, *, root: str | Path) -> Path:
     candidate = Path(path)
     return candidate if candidate.is_absolute() else Path(root) / candidate
+
+
+def playwright_artifacts_dir() -> Path:
+    """Keep CDP connection artifacts under the application's local runtime."""
+    directory = app_root() / "runtime" / "playwright-artifacts"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory

@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 from src.core.mpn import lookup_mpn_query
 
-from .cdp_pages import close_research_page, new_background_page
+from .cdp_pages import close_research_page, connect_cdp, new_background_page
 from .fx import UsdRmbProvider, UsdRmbQuote
 from .site_login import (
     REJECTED_PASSWORD_TEXT,
@@ -502,8 +502,8 @@ class CdpBomAiAuthenticatedBrowser:
         page = None
         try:
             with factory() as playwright:  # type: ignore[attr-defined]
-                browser = playwright.chromium.connect_over_cdp(
-                    self._cdp_url, timeout=self._timeout_ms
+                browser = connect_cdp(
+                    playwright.chromium, self._cdp_url, timeout=self._timeout_ms
                 )
                 context = browser.contexts[0]
                 # Owner rule (2026-10-01): every call opens its own tab, makes

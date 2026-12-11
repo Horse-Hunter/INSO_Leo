@@ -55,10 +55,8 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
     ),
     "GOOGLE_WAITING_RECOVERY": (
         "Google 表格等待恢复",
-        ("表格读取失败，程序等待下一轮自动重试。注意：浏览器能打开表格，不等于本程序能连上——"
-         "程序读取表格走的是 Google 接口，需要系统代理/VPN 可用（已按系统代理设置连接）。"),
-        ("1) 确认 Clash/iKuuu 等代理或 VPN 处于开启状态（浏览器能开表格即可对照）；"
-         "2) 程序会自动按系统代理重试，无需重启；3) 若代理已开仍持续失败，把本页故障码与日志交给技术处理。"),
+        "本轮有一项 Google 表格操作未成功，程序会按原调度重试。具体原因以记录的故障码为准。",
+        "查看本页的故障原因和下次重试时间。持续失败时可按故障码核对网络、登录或表格访问权限。",
     ),
     "GOOGLE_PAGE_UNRESPONSIVE": (
         "表格页面通道没有回应（不是表格不可用）",
@@ -70,7 +68,10 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
     "BROWSER_WAITING_RECOVERY": (
         "浏览器（CDP）连接未就绪",
         "程序无法连接到已授权的 Chrome 会话，本轮业务推迟到下一轮。",
-        "1) 确认授权 Chrome 仍在运行；2) 关闭无响应标签页；3) 不要关闭该 Chrome 或换用新配置。",
+        (
+            "1) 关闭该 Chrome 的窗口（不必强杀进程，程序会自行重连）；"
+            "2) 不要更换浏览器配置或另开一个 Chrome；3) 关闭窗口后无需重启程序，下一轮会自动继续。"
+        ),
     ),
     "CDP_RECONNECT_EXHAUSTED": (
         "浏览器（CDP）重连失败",
@@ -100,6 +101,61 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
         "程序关闭或释放专属标签页时失败，无法确认页面资源已归还。",
         "保留当前 Chrome 现场，重新开始；不要手工关闭未知用途的标签页。",
     ),
+    "CDP_PAGE_PROTECTED": (
+        "采购入口遇到受保护的 Chrome 页面",
+        "旧 ERP 页仍受保护，程序保持页面并暂停进入采购草稿。",
+        "保留原窗口与页面，先核对该页是否仍需人工处理，再决定何时恢复业务。",
+    ),
+    "CDP_PAGE_REATTACH_UNCONFIRMED": (
+        "采购后台页无法重新绑定",
+        "新后台页已进入 ERP 核验流程，但未能建立可用的操作绑定。采购停在草稿之前。",
+        "保留原 Chrome 和新页，把故障码交给技术复核；先核对台账，再恢复业务。",
+    ),
+    "INSO_PURCHASE_ENTRY_GUARD_MISSING": (
+        "采购入口校验未建立",
+        "采购入口没有返回可用的会话校验，程序已暂停进入草稿。",
+        "保留现场，将故障码和运行日志交给技术处理；先核对台账再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_SESSION_MISSING": (
+        "采购入口缺少已核验的 ERP 页面",
+        "进入草稿前没有可供交接的 ERP 页面，因此本轮没有继续采购。",
+        "保留原 Chrome，请技术核对 ERP 页面和程序连接；台账核对后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_CREDENTIAL_UNAVAILABLE": (
+        "采购入口缺少可用的 INSO 凭据",
+        "程序没有取得常规登录所需凭据，本轮采购停在草稿之前。",
+        "在原电脑核对程序配置的 INSO 凭据；核对台账后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_CREDENTIAL_REJECTED": (
+        "采购入口的 INSO 登录凭据被拒绝",
+        "ERP 返回了明确的凭据拒绝提示，本轮采购停在草稿之前。",
+        "在原电脑核对 INSO 登录账号和程序保存的凭据，确认可用后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_SHELL_UNVERIFIED": (
+        "采购入口的 ERP 菜单或列表未核验",
+        "新后台页未能通过 ERP 菜单和列表核验，程序没有进入采购草稿。",
+        "保留原 Chrome 页面，请技术核对 ERP 菜单与列表是否正常加载；确认后再恢复。",
+    ),
+    "INSO_PURCHASE_ENTRY_AUTH_UNCONFIRMED": (
+        "采购入口的 ERP 会话未核验",
+        "程序未取得有效的 ERP 会话核验证据，本轮停在采购草稿之前。",
+        "保留原 Chrome 与运行日志，请技术核对新页加载和会话状态。",
+    ),
+    "INSO_PURCHASE_ENTRY_FAILED": (
+        "采购入口核验中断",
+        "采购入口发生未归类异常，程序在准备草稿前停止。",
+        "保留页面和日志，把故障码交给技术处理；先核对台账再恢复。",
+    ),
+    "INSO_QUOTATION_CREDENTIAL_UNAVAILABLE": (
+        "报价跟进无法读取本机 ERP 登录配置",
+        "程序无法取得本机保存的 ERP 登录配置，报价跟进在访问 ERP 前停止。",
+        "检查当前 Windows 用户的凭据配置，再恢复运行。",
+    ),
+    "INSO_LOGIN_UNVERIFIED": (
+        "报价跟进暂未核验 ERP 会话",
+        "本轮未能验证报价专用页的登录状态，报价跟进等待后续轮询。",
+        "如持续出现，请保留日志和原 Chrome 会话以便核对。",
+    ),
     "INSO_AUTHENTICATION_REQUIRED": (
         "INSO 需要人工登录/验证",
         "ERP 会话失效或需要验证码，只有本人能完成。",
@@ -109,6 +165,19 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
         "INSO 等待恢复",
         "本轮 INSO 操作未成功，程序等待下一轮。",
         "若需要验证码请先完成登录；程序不会自动重复提交。",
+    ),
+    "INSO_INQUIRY_QUERY_WAITING_RECOVERY": (
+        "询价采购受阻 · ERP 查询重试耗尽",
+        "采购前的 ERP 查询多次失败，待处理订单仍在队列中。",
+        "先检查原 Chrome 的 ERP 页面及查询结果。采购会自动重试，请先核对 ERP 记录再处理订单。",
+    ),
+    "INSO_OPERATION_NOT_CLOSED": (
+        "INSO 页面无法核验（不是登录问题）",
+        ("程序在核对正在使用的 INSO 标签页身份时失败：该页面可能已被关闭或重建、CDP 会话中途断开，"
+         "或协议查询超时。程序保留了该页面、没有关闭它，也没有重复提交任何采购。"
+         "这**不需要**你去做登录或验证码。"),
+        ("1) 保留当前 Chrome，不要新建登录环境；2) 重新开始即可，程序会重建专属页面并重新核对身份；"
+         "3) 若反复出现，把本页故障码与日志交给技术处理。"),
     ),
     "INSO_OUTAGE_THREE_HOURS": (
         "INSO 连续三小时未恢复",
@@ -151,6 +220,11 @@ _CATALOGUE: dict[str, tuple[str, str, str]] = {
         "按下方“具体原因”的故障代码排查；无法确认时保留现场并交给技术处理。",
     ),
     "V12_INTERNAL_FAILURE": (
+        "程序内部故障",
+        "内部操作未能正常完成，具体原因未能归类。",
+        "保留现场（数据库与日志）后交给技术处理；不要重复提交采购或报价。",
+    ),
+    "INTERNAL_FAILURE_UNCLASSIFIED": (
         "程序内部故障",
         "内部操作未能正常完成，具体原因未能归类。",
         "保留现场（数据库与日志）后交给技术处理；不要重复提交采购或报价。",
@@ -273,6 +347,10 @@ def build_diagnostic(
     """
 
     title, cause, action = describe(reason)
+    if reason == "GOOGLE_WAITING_RECOVERY" and cause_class == "V12Fault(GOOGLE_AUTHENTICATION_REQUIRED)":
+        title = "Google 表格等待浏览器登录或授权"
+        cause = "程序的 Google 表格专属页显示了登录或访问权限验证。当前报价操作已推迟。"
+        action = "在原 Chrome 中完成 Google 登录或确认表格访问权限，程序将在下一轮重新核验。"
     knock_on = () if deferred else SHARED_DEPENDENT_MODULES.get(site or "", ())
     if deferred:
         impact = impact or "本轮只推迟了这一步，没有停止任何模块；其他任务照常运行。"

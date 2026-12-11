@@ -54,11 +54,11 @@ from .v12_notifications import V12NotificationWorker
 from .v12_rules import (
     PostResearchRoute,
     PurchaseRoutingOutcome,
-    build_ai_input,
+    build_paste_input,
     purchase_routing_decision,
     route_after_research,
     should_send_important_order_notification,
-    validate_ai_recognition,
+    validate_draft_preview,
 )
 from .v12_store import V12DatabaseError, V12Store
 
@@ -183,7 +183,7 @@ class FakePurchaseDraftWriter:
         mpn, brand, quantity = self._recognized
         if mpn is None and brand is None and quantity is None:
             mpn, brand, quantity = command.mpn, command.brand, command.quantity
-        return validate_ai_recognition(
+        return validate_draft_preview(
             command_id=command.command_id,
             completed_at=self._completed_at,
             expected_mpn=command.mpn,
@@ -432,8 +432,18 @@ class V12WorkflowCoordinator:
                     and self._owner_completion_is_safe(item, state)
                     and str(item.record_identity.identifying_snapshot.model or "").strip()
                     in _SOURCE_HEADER_WORDS):
-                self._set_state(item.inquiry_id, BusinessState.INVALID_INPUT_SKIPPED,
-                    EventType.HUMAN_RESOLUTION_RECORDED, now)
+                # "Once" has to be enforced, not assumed: INVALID_INPUT_SKIPPED is
+                # itself in the reconcilable set, so re-recording on every poll
+                # wrote a HUMAN_RESOLUTION_RECORDED event every 16 minutes for
+                # ever (499 of them on inq_9886... between 2026-10-07 and 11-23).
+                # That noise also makes "a human resolved this" unreadable in the
+                # GUI, because the same notice keeps reappearing.
+                if state is not BusinessState.INVALID_INPUT_SKIPPED:
+                    self._set_state(item.inquiry_id, BusinessState.INVALID_INPUT_SKIPPED,
+                        EventType.HUMAN_RESOLUTION_RECORDED, now)
+                # The alert sweep is idempotent on its own and still runs, so a
+                # data-quality alert raised later is cleared without re-announcing
+                # the skipped state.
                 self._v12_store.recover_stale_alerts(
                     item.inquiry_id, at=now,
                     alert_types=frozenset({AlertType.DATA_QUALITY}))
@@ -986,6 +996,17 @@ class V12WorkflowCoordinator:
             self._set_state(inquiry_id, BusinessState.PURCHASE_EXCEPTION, EventType.SECURITY_CHECK_FAILED, now, ReasonCode.AI_RECOGNITION_MISMATCH)
             return self._result(inquiry_id, route=route, waiting_reason="PURCHASE_INPUT_INVALID")
 
+        try:
+            paste_input = build_paste_input(mpn, brand.strip(), quantity)
+        except ValueError:
+            # A model or brand that itself carries the column separator (or a
+            # line break) cannot be written as three paste columns at all. That
+            # is this one order's unusable input, not a program fault, so it
+            # takes the same per-order exception path as any other invalid
+            # purchase input and the rest of the batch keeps running.
+            self._set_state(inquiry_id, BusinessState.PURCHASE_EXCEPTION, EventType.SECURITY_CHECK_FAILED, now, ReasonCode.AI_RECOGNITION_MISMATCH)
+            return self._result(inquiry_id, route=route, waiting_reason="PURCHASE_INPUT_INVALID")
+
         command_id = _command_id(inquiry_id, "purchase")
         command = PurchaseDraftCommand(
             command_id=command_id,
@@ -1000,7 +1021,7 @@ class V12WorkflowCoordinator:
             market_minimum_reference_price=facts.market_minimum_reference_price,
             quotation_type=purchase_decision.quotation_type.value,
             purchaser=purchase_decision.purchaser.value,
-            ai_input=build_ai_input(mpn, brand.strip(), quantity),
+            paste_input=paste_input,
         )
         if not self._record_admitted(record, now, fresh=True):
             return self._result(inquiry_id, waiting_reason="AUTOMATIC_ADMISSION_EXCLUDED")

@@ -31,6 +31,12 @@ class PriceSearcher(Protocol):
     def search(self, target_mpn: str, customer_quantity: int) -> SourceResult: ...
 
 
+def search_ordinary_price(adapter, source, mpn, quantity, brand):
+    if source is ResearchSource.FINDCHIPS:
+        return adapter.search_for_brand(mpn, quantity, brand=brand)
+    return adapter.search(mpn, quantity)
+
+
 @dataclass(frozen=True, slots=True)
 class ResearchExecution:
     result: ResearchResult
@@ -87,7 +93,7 @@ class ResearchService:
         adapter = self._price_sources[sources.index(query.source)]
         if query.mode is MarketReadMode.ORDINARY:
             return MarketReadResult(query.source, query.mode,
-                                    ordinary=adapter.search(query.mpn, query.quantity))
+                ordinary=search_ordinary_price(adapter, query.source, query.mpn, query.quantity, query.brand))
         offers = collect_tp_offers(adapter, query.source, query.mpn, query.quantity, query.reference_at)
         if isinstance(offers, TpSourceResult):
             raise ValueError("MARKET_OWNER_REQUIRED")  # noqa: TRY004 - typed acquisition outcome

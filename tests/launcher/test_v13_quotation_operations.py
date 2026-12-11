@@ -5,6 +5,7 @@ import pytest
 from src.inso.session import BrowserOwnership
 from src.launcher.browser_bootstrap import BrowserHandle
 from src.launcher.v13_quotation import V13QuotationOperations
+from src.research.cdp_pages import PageTargetOwnershipError
 from src.workflow.v12_faults import FaultScope, V12Fault
 from tests.inso.test_v12_session import make_lease
 from tests.launcher.test_inso_session import (
@@ -73,7 +74,20 @@ def test_actual_rfq002_authentication_keeps_human_page_in_v13_cycle(monkeypatch,
     assert quotes.calls == [] and waits == []
 
 
-def test_midquery_session_guard_failure_keeps_existing_owned_page():
+def test_midquery_lost_shell_identity_is_not_reported_as_a_login_problem():
+    """Production 2026-11-22 07:27: an unverifiable shell was read as "go verify".
+
+    A quotation read whose lease had lost its verified page identity became
+    INSO_AUTHENTICATION_REQUIRED, the GUI told the Owner to finish an INSO
+    verification that was never asked for, and the program stopped for 82
+    minutes. Nothing in that event was a login verdict: no challenge, no login
+    attempt, and the next cycle read the same rows with no login at all.
+
+    The safety behaviour is unchanged -- an unverifiable tab is preserved, never
+    closed, and the run still stops -- but it now names the page problem it
+    actually has instead of sending the Owner to check a login.
+    """
+
     from src.inso.quotation_read import InsoQuotationReader
     lease, browser, context, page = make_lease(BrowserOwnership.REUSED, owns_operation_page=True)
     class History:
@@ -91,10 +105,26 @@ def test_midquery_session_guard_failure_keeps_existing_owned_page():
     with pytest.raises(V12Fault) as raised:
         service.run(WS)
     assert raised.value.scope is FaultScope.GLOBAL_STOP
-    assert raised.value.reason == "INSO_AUTHENTICATION_REQUIRED"
+    assert raised.value.reason == "INSO_OPERATION_NOT_CLOSED"
     operations.close()
     assert not page.closed and browser.connected and not context.closed
     assert waits == []
+
+
+def test_a_preserved_tab_after_a_lost_shell_reports_the_page_problem():
+    """The next stage must not turn "I kept an unverifiable tab" into a login stop."""
+
+    lease, _, _, page = make_lease(BrowserOwnership.REUSED, owns_operation_page=True)
+    operations = V13QuotationOperations(browser_handle=SimpleNamespace(owned=False), login=object(),
+        attach=lambda *a, **kw: SimpleNamespace(owns_operation_page=True,
+            operation_access=lambda: lease.adapter_access("quotation"),
+            close_owned_operation_tab=lambda: lease.adapter_access("quotation").close_owned_operation_tab()))
+    operations.open("first")
+    operations.preserve("INSO_OPERATION_NOT_CLOSED")
+    with pytest.raises(V12Fault) as raised:
+        operations.open("second")
+    assert raised.value.reason == "INSO_OPERATION_NOT_CLOSED"
+    assert not page.closed
 
 
 def test_adapter_rejects_owned_browser_and_overlapping_operations():
@@ -144,7 +174,7 @@ def retained_browser():
     return BrowserHandle(owned=False, browser=browser, playwright=FakePlaywright(browser)), context
 
 
-def test_poll_two_worksheets_reuse_page_with_real_menu_reproof_then_next_poll_fresh(retained_browser):
+def test_poll_two_worksheets_close_finished_tab_and_prove_each_on_fresh_tab(retained_browser):
     from src.launcher.v13_quotation import (
         quotation_operation_scope,
         quotation_operations,
@@ -157,16 +187,58 @@ def test_poll_two_worksheets_reuse_page_with_real_menu_reproof_then_next_poll_fr
         first.close()
         second = quotation_operations(browser_handle=handle, login=_Login())
         assert second is first
-        assert second.open('SHAHAB-order').operation_page().page is page
+        before = list(page.gotos)
+        second_page = second.open('SHAHAB-order').operation_page().page
+        assert second_page is not page
+        assert page.closed and page.menu_clicks == 1 and page.gotos == before
+        assert second_page.menu_clicks == 1 and not second_page.closed
         second.close()
-        assert page.menu_clicks == 2 and not page.closed
-    assert page.closed and all(not p.closed for p in original)
+    assert second_page.closed and all(not p.closed for p in original)
     with quotation_operation_scope():
         third = quotation_operations(browser_handle=handle, login=_Login())
         next_page = third.open('next-poll').operation_page().page
         third.close()
         assert next_page is not page
     assert next_page.closed and handle.browser.connected
+
+
+def test_new_quotation_leaves_unowned_preceding_tab_untouched(retained_browser):
+    from src.launcher.v13_quotation import (
+        quotation_operation_scope,
+        quotation_operations,
+    )
+
+    handle, context = retained_browser
+    with quotation_operation_scope():
+        operation = quotation_operations(browser_handle=handle, login=_Login())
+        page = operation.open('first').operation_page().page
+        operation.close()
+        page.owner_name = ''
+        before = list(page.gotos)
+        tabs = tuple(context.pages)
+        with pytest.raises(PageTargetOwnershipError):
+            operation.open('second')
+        assert tuple(context.pages) == tabs
+        assert page.gotos == before and not page.closed
+    assert not page.closed
+
+
+def test_new_quotation_requires_verified_close_before_starting_the_next(retained_browser, monkeypatch):
+    from src.launcher.v13_quotation import (
+        quotation_operation_scope,
+        quotation_operations,
+    )
+
+    handle, context = retained_browser
+    with quotation_operation_scope():
+        operation = quotation_operations(browser_handle=handle, login=_Login())
+        page = operation.open('first').operation_page().page
+        operation.close()
+        monkeypatch.setattr(type(operation._session), 'close_owned_operation_tab', lambda self: None)
+        tabs = tuple(context.pages)
+        with pytest.raises(V12Fault, match='INSO_OPERATION_NOT_CLOSED'):
+            operation.open('second')
+        assert operation._protected and tuple(context.pages) == tabs and not page.closed
 
 
 def test_lost_inso_menu_is_quarantined_and_next_order_gets_fresh_login(retained_browser):
@@ -242,3 +314,87 @@ def test_failed_query_reset_physically_closes_before_retry_inside_poll(retained_
         assert next_page is not first
         operation.close()
     assert next_page.closed
+
+
+def test_a_login_page_that_did_not_load_is_not_a_human_challenge():
+    """2026-11-21 23:27: the guard reported DEAD because the page never loaded.
+
+    The notification said "ERP 会话失效或需要验证码" and the run stopped, while
+    the reason code was LOGIN_PAGE_UNAVAILABLE -- a page/network failure. The
+    module handler already defers an InsoAuthenticationError as "waiting for
+    INSO" and only marks a manual wait for the four codes that need a human, so
+    the adapter must let this one through instead of wrapping it in GLOBAL_STOP.
+    """
+
+    from src.launcher.inso_session import InsoAuthenticationError
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object()
+    )
+
+    with pytest.raises(InsoAuthenticationError) as raised:
+        operations._session_failure(
+            InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE"), preserve=True
+        )
+
+    assert raised.value.reason_code == "LOGIN_PAGE_UNAVAILABLE"
+    assert not operations._protected
+
+
+@pytest.mark.parametrize("code", [
+    "MANUAL_VERIFICATION_REQUIRED", "CREDENTIAL_REJECTED",
+])
+def test_a_real_login_verdict_still_stops_the_run(code):
+    from src.launcher.inso_session import InsoAuthenticationError
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object()
+    )
+
+    with pytest.raises(V12Fault) as raised:
+        operations._session_failure(InsoAuthenticationError(code), preserve=True)
+
+    assert raised.value.scope is FaultScope.GLOBAL_STOP
+    assert raised.value.reason == "INSO_AUTHENTICATION_REQUIRED"
+    assert operations._protected
+
+
+@pytest.mark.parametrize(("code", "expected", "error_type", "protected"), [
+    ("AUTHENTICATION_REQUIRED", "INSO_LOGIN_UNVERIFIED", "session", False),
+    ("SESSION_IDENTITY_UNVERIFIED", "INSO_OPERATION_NOT_CLOSED", "resource", True),
+])
+def test_quotation_entry_uses_actual_failure_class(code, expected, error_type, protected):
+    from src.launcher.backend import (
+        _is_transient_inso_session_failure,
+        _website_failure,
+    )
+    from src.launcher.inso_session import InsoAuthenticationError
+
+    def attach(*args, **kwargs):
+        raise InsoAuthenticationError(code)
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object(), attach=attach,
+    )
+    with pytest.raises(InsoAuthenticationError if error_type == "session" else V12Fault,
+                       match=expected) as raised:
+        operations.open("quote")
+    assert operations._protected is protected
+    if error_type == "session":
+        assert raised.value.__context__ is None
+        assert _is_transient_inso_session_failure(raised.value)
+        assert _website_failure(raised.value) == "INSO"
+
+
+def test_unconfirmed_page_cleanup_reaches_the_module_boundary_unchanged():
+    expected = PageTargetOwnershipError((ValueError("ownership could not be verified"),))
+
+    def attach(*args, **kwargs):
+        raise expected
+
+    operations = V13QuotationOperations(
+        browser_handle=SimpleNamespace(owned=False), login=object(), attach=attach,
+    )
+    with pytest.raises(PageTargetOwnershipError) as raised:
+        operations.open("quote")
+    assert raised.value is expected

@@ -15,6 +15,12 @@ Read [AI_START_HERE.md](AI_START_HERE.md). **Current rules here outrank historic
 
 **当前项目教训：** 2026-11-16 的 V1.6 据 Executor 报告 `INSTALLED_PREVIEW_PASS / ORDER_NOT_DONE`、默认 GUI 为禁用业务按钮的安全预览。**该记录只证明安装和预览，不证明正式生产功能验收。** 必须提供可正常启用业务的生产操作体验，并取得真实业务证据后，才可宣称产品已按 Owner 要求完成。
 
+## Branch promotion is Owner-only
+
+**Bootstrap trap (resolved 2026-11-21, do not reintroduce):** repository default `main` used to carry historic V1.1. The 2026-12-11 Owner-authorized release is V1.7, built from `f7a83c8f`. The previous formal version is V1.6 (`d954e0a5`). Every replacement CEO/Executor must still explicitly open current `develop` entry docs before treating any branch as the project baseline. Do not auto-promote.
+
+Three long-lived lines: `develop` (R&D + installed trial), `main` (only Owner-accepted current), `release/previous` (prior Owner-accepted current). **Packaging, installation, live operation, successful tests or elapsed time never promote a version.** Only explicit Owner approval may advance `main`; see [BRANCH_POLICY](docs/BRANCH_POLICY.md). `main` is a production baseline, not a management entry point. Preserve existing DeepSeek worktree/branch.
+
 ## 故障原因必须在产品界面自解释（Owner 强制验收要求，2026-11-17）
 
 **适用：** 生产运行故障、暂停、三小时超时、单笔任务异常、外部写入未知、登录/凭据/Sheets/CDP/Research 事件。**产品不得把 Agent 查日志作为普通用户理解故障的唯一途径。**
@@ -30,6 +36,16 @@ Read [AI_START_HERE.md](AI_START_HERE.md). **Current rules here outrank historic
 - **Owner** sets business intent, grants real external-effect/production permissions, decides release; **CEO** owns requirements, architecture, independent Review; **one Executor** owns implementation, tests, deployment and live business evidence.
 - Requirements: `control-room/RFQ-XXX/TASK_SPEC.md`; current status: `control-room/COORDINATION.md`; handover: `control-room/CEO_HANDOVER.md`; technical record: existing `EXECUTION_LOG.md`; independent verdict: `REVIEW.md`.
 - A new Executor can receive just `执行 RFQ-XXX`; a CEO can receive `Review RFQ-XXX`. Neither asks Owner to repeat context already committed.
+
+## Lean Review / bounded execution (Owner approved 2026-11-15)
+
+**Goal:** reduce repeated context, token use, test/build churn and R2→R3→R4-style serial discoveries; **never trade away independent safety review or live evidence**. This is an execution-efficiency rule, not an authorization to deploy.
+
+1. **One authoritative baseline, then diff first.** On takeover still read `develop` entry/AGENTS and active `COORDINATION`, `CEO_HANDOVER`, RFQ Task Spec/last Review. Verify actual ref/HEAD, dirty worktrees and live state where relevant. Thereafter review changes against the last fixed reviewed SHA with Git Diff and trace only changed/affected call chains. Expand to full files only for risks or gaps; never rely on stale chat summaries as evidence.
+2. **One bounded effect-path audit per release blocker.** Before claiming a scoped run is isolated, inventory the real startup, background/periodic, manual/GUI and recovery paths; include local SQLite/event/alert changes, Google/INSO/SMTP effects, uncertain-effect holds and rollback/installer gates. Verify scope checks **before** each possible effect, including out-of-scope historical orders. Use one consolidated negative-test matrix (in-scope/out-of-scope, permission denied, crash/restart, legacy unscoped compatibility). CEO reports all material findings of that pass together rather than knowingly spacing them over rounds.
+3. **Two-stage tests, one final candidate.** During development run smallest relevant tests and targeted regressions. When source is frozen run affected suites, then one full test suite and record all failed/skipped nodeids and baseline comparison. Do not delete/deselect/skip tests to claim green. Build/sign/hash/scan **once after source freeze**; any subsequent source change invalidates the candidate and requires rebuilding and revalidation. No automatic repeat of the full suite or build just for a status update.
+4. **Compact, linked reporting.** Keep one `EXECUTION_LOG.md` for checkpoints and evidence paths, one independent `REVIEW.md` (PASS / CHANGES_REQUESTED + findings + gates), and update `COORDINATION.md` only for real state changes. The Executor retains the canonical [seven reporting headings](docs/REPORTING.md) but keeps them concise: fixed SHA/changed paths, tests, candidate hash, open blockers, actual production actions, next handoff. Reference prior evidence by exact path/SHA; do not replicate long logs or rewrite historical versions.
+5. **Non-negotiable gates remain.** Executor self-reported PASS is not CEO independent acceptance; hash manifests do not verify uninspected executable bytes; a dated process record is not live status. Installation, production Stop/restart, real orders and branch promotion each require their own Owner authorization and verifiable preconditions. A failed/unknown external effect stays held and is never replayed to save time.
 
 ## Interrupt-anytime / replace-any-window (Owner rule 2026-11-14)
 

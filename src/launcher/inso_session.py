@@ -46,6 +46,7 @@ from src.core import (
 _log = logging.getLogger("inso.inso_session")
 
 from src.inso.session import (
+    INSO_LOGIN_URL,
     BrowserIdentity,
     BrowserOwnership,
     ContextIdentity,
@@ -53,19 +54,26 @@ from src.inso.session import (
     InsoSessionLease,
     PageIdentity,
     SecurityViolation,
+    is_inso_list_url,
+    is_inso_login_url,
 )
 from src.research.cdp_pages import (
     PageTargetCleanupError,
+    connect_cdp,
     new_background_page,
     page_owner,
 )
 from src.research.site_login import REJECTED_PASSWORD_TEXT, visible_text_contains
 
-_INSO_ORIGIN = "https://yingsuo.alperp.cn"
 _INSO_HOSTNAME = "yingsuo.alperp.cn"
-_LIST_PATH = "/innerenquiry/yewuxj/list.aspx"
-_LOGIN_PATH = "/login.aspx"
-_LOGIN_URL = f"{_INSO_ORIGIN}{_LOGIN_PATH}?t=islogin"
+#: The login document and the list document are both owned by
+#: ``src.inso.session`` so the guard, the purchase writer and the read-only
+#: phase can never disagree about them. Measured 2026-11-26: ``/login.aspx`` now
+#: answers 302 to ``/login``, and the inquiry list is served at ``/YeWuXJ/List``
+#: while ``/innerenquiry/yewuxj/list.aspx`` answers 302 to it. Every check that
+#: still tested only the old suffixes read a live login form as "already
+#: authenticated" and a real list frame as "not the list".
+_LOGIN_URL = INSO_LOGIN_URL
 
 #: Where the ERP sends a browser that no longer holds a session. Measured on the
 #: live site (2026-10-01): a navigation answers with the ERP's transit page
@@ -230,7 +238,7 @@ def _verified_shell_frame(page: Any, context: Any) -> Any | None:
         if (
             main_url.scheme != "https"
             or main_url.hostname != _INSO_HOSTNAME
-            or main_url.path.casefold().endswith(_LOGIN_PATH)
+            or is_inso_login_url(page.main_frame.url)
         ):
             return None
         frames = [
@@ -238,7 +246,7 @@ def _verified_shell_frame(page: Any, context: Any) -> Any | None:
             for frame in page.frames
             if (url := urlsplit(frame.url)).scheme == "https"
             and url.hostname == _INSO_HOSTNAME
-            and url.path.casefold().endswith(_LIST_PATH)
+            and is_inso_list_url(frame.url)
         ]
         if len(frames) != 1:
             return None
@@ -380,7 +388,7 @@ def _list_page_is_authenticated(page: Any) -> bool:
         return False
     if current.scheme != "https" or current.hostname != _INSO_HOSTNAME:
         return False
-    if current.path.casefold().endswith((_LOGIN_PATH, _CHECKING_PATH)):
+    if is_inso_login_url(page.main_frame.url) or current.path.casefold().endswith(_CHECKING_PATH):
         return False
     markers = _app_markers(page)
     if markers is None:
@@ -520,6 +528,7 @@ class InsoSessionGuard:
         reattach: Callable[[], None] | None = None,
         page: Callable[[], Any] | None = None,
         fresh_page: bool = False,
+        on_failure: Callable[[InsoSessionStatus], None] | None = None,
         login_url: str = _LOGIN_URL,
         login_timeout_seconds: float = _LOGIN_WAIT_SECONDS,
         wait: Callable[[float], None] = sleep,
@@ -530,6 +539,7 @@ class InsoSessionGuard:
         self._reattach = reattach
         self._page = page
         self._fresh_page = fresh_page
+        self._on_failure = on_failure
         self.authenticated_page: Any | None = None
         self._login_url = login_url
         self._login_timeout_seconds = login_timeout_seconds
@@ -544,6 +554,17 @@ class InsoSessionGuard:
     ) -> InsoSessionStatus:
         """Reopen the ERP and ensure the login behind it is proven live."""
 
+        try:
+            status = self._authenticate()
+        except Exception:
+            if self._on_failure is not None:
+                self._on_failure(InsoSessionStatus(InsoSessionOutcome.DEAD, "SESSION_IDENTITY_UNVERIFIED"))
+            raise
+        if status.outcome is InsoSessionOutcome.DEAD and self._on_failure is not None:
+            self._on_failure(status)
+        return status
+
+    def _authenticate(self) -> InsoSessionStatus:
         retry_page = None
         self.authenticated_page = None
         for attempt in range(5):
@@ -585,6 +606,8 @@ class InsoSessionGuard:
                 page, opened_here = _new_background_login_page(self._context()), True
             else:
                 page, opened_here = _existing_or_new_login_page(self._context())
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - an unusable page becomes a sanitized status
             _log.warning("INSO login page unavailable (%s)", _login_failure_code(exc))
             return InsoSessionStatus(
@@ -596,6 +619,8 @@ class InsoSessionGuard:
         _log.warning("the INSO session is being established by logging in")
         try:
             submitted = self._log_in(page)
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - any submit failure becomes an explicit status
             return InsoSessionStatus(
                 InsoSessionOutcome.DEAD,
@@ -603,6 +628,8 @@ class InsoSessionGuard:
             )
         try:
             proven = self._prove(page)
+        except PageTargetCleanupError:
+            raise
         except Exception as exc:  # noqa: BLE001 - unknown proof failures are not retried
             return InsoSessionStatus(InsoSessionOutcome.DEAD, _login_failure_code(exc))
         if not proven:
@@ -612,6 +639,8 @@ class InsoSessionGuard:
         if self._reattach is not None:
             try:
                 self._reattach()
+            except PageTargetCleanupError:
+                raise
             except Exception:  # noqa: BLE001 - a failed reattach is reported, not raised
                 _log.warning(
                     "the INSO shell could not be re-leased after logging in",
@@ -648,6 +677,8 @@ class InsoSessionGuard:
         if str(getattr(page, "url", "")) != self._login_url:
             try:
                 bounded_browser_call(page, 'goto', self._login_url, wait_until='domcontentloaded', timeout=_LOGIN_FORM_TIMEOUT_MS)
+            except PageTargetCleanupError:
+                raise
             except Exception as exc:  # noqa: BLE001 - classify transport without exposing page text
                 raise InsoAuthenticationError(_login_failure_code(exc)) from None
         if _human_verification_required(page):
@@ -795,16 +826,21 @@ def _sms_challenge_present(page: Any) -> bool:
     try:
         locator = page.locator(_SMS_CHALLENGE_SELECTOR)
         count = bounded_browser_call(locator, 'count')
-    except Exception:  # noqa: BLE001 - a challenge we cannot read is treated as absent
-        return False
+    except PageTargetCleanupError:
+        raise
+    except Exception as exc:
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE") from exc
     if count == 0:
         return False
     if count > 1:
-        return True
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE")
     try:
         return bool(bounded_browser_call(locator, 'is_visible'))
-    except Exception:  # noqa: BLE001 - an unreadable challenge is assumed present
-        return True
+    except PageTargetCleanupError:
+        raise
+    except Exception as exc:
+        # Stop this login attempt without claiming a challenge we could not see.
+        raise InsoAuthenticationError("LOGIN_PAGE_UNAVAILABLE") from exc
 
 
 def _valid_login(login: Any | None) -> bool:
@@ -817,12 +853,9 @@ def _valid_login(login: Any | None) -> bool:
 
 def _is_login_page(page: Any) -> bool:
     try:
-        current = urlsplit(page.main_frame.url)
-        return (
-            current.scheme == "https"
-            and current.hostname == _INSO_HOSTNAME
-            and current.path.casefold().endswith(_LOGIN_PATH)
-        )
+        url = page.main_frame.url
+        current = urlsplit(url)
+        return current.scheme == "https" and current.hostname == _INSO_HOSTNAME and is_inso_login_url(url)
     except Exception:  # noqa: BLE001 - page identity reads fail closed
         return False
 
@@ -839,13 +872,14 @@ def _is_list_page(page: Any) -> bool:
     """True when the page's own document is (supposed to be) the inquiry list."""
 
     try:
-        current = urlsplit(page.main_frame.url)
+        url = page.main_frame.url
+        current = urlsplit(url)
     except Exception:  # noqa: BLE001 - an unreadable url proves nothing
         return False
     return (
         current.scheme == "https"
         and current.hostname == _INSO_HOSTNAME
-        and current.path.casefold().endswith(_LIST_PATH)
+        and is_inso_list_url(url)
     )
 
 
@@ -903,7 +937,7 @@ def attach_inso_research_session(
     opened_page = None
     try:
         if acquired_here:
-            browser = playwright.chromium.connect_over_cdp(endpoint)
+            browser = connect_cdp(playwright.chromium, endpoint)
         opened_page = (
             ensure_inso_authenticated(browser, login, fresh_page=fresh_page)
             if login is not None else None
@@ -973,6 +1007,10 @@ def attach_inso_research_session(
         )
         return InsoResearchSession(lease, playwright, browser_handle, ownership)
     except Exception:
+        if preserve_operation_page_on_failure and operation_page is not None and not acquired_here:
+            # The caller still owns the attachment and decides whether this
+            # known page can be closed or must be retained for review.
+            raise
         cleanup_page = opened_page or (
             operation_page if owns_operation_page and not preserve_operation_page_on_failure else None)
         try:

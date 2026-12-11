@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import monotonic
 
+from src.core import bounded_browser_call
 from src.core.app_paths import app_root, resolve_app_path, runtime_config_path
 from src.gui.contracts import (
     DiagnosticSnapshot,
@@ -50,8 +51,12 @@ from src.research import ResearchInput, ResearchResult
 from src.research.cdp_pages import (
     PageResourceAdmission,
     PageTargetCleanupError,
+    PageTargetCreationUncertain,
+    PageTargetOwnershipError,
     bind_page_admission,
+    native_page_owner,
     new_background_page,
+    page_owner,
 )
 from src.research.credentials import CoreLoginBridge
 from src.research.ecb_fx import EcbDailyUsdRmbProvider
@@ -178,6 +183,71 @@ _LOGIN_ALERT_RECIPIENT = "linan229@qq.com"
 # READ_EMPTY/READ_UNAVAILABLE are read failures, not authentication failures.
 _INSO_AUTH_STOP_CODES = AUTH_SESSION_STOP_REASONS
 
+#: How long one Browser/CDP outage must last before the Owner hears about it.
+#: Measured from the outage's own start, never from a cycle count: inquiry and
+#: quotation report different cycle ids, so two modules failing in the same
+#: quarter hour used to look like two of the three "cycles" the threshold wants.
+_BROWSER_BLOCK_NOTICE_AFTER = timedelta(minutes=45)
+
+#: The pre-purchase ERP history query is its own incident. Recovery is narrowed
+#: to this diagnostic; a generic INSO read (quotation/TP/Research) may clear the
+#: generic INSO state but must never settle this one.
+_PROCUREMENT_QUERY_FAULT = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+
+#: Reason recorded for a shared stop that carries no code of its own. It has to
+#: satisfy the `[A-Z_]{1,64}` shape the notification review enforces. The old
+#: fallback "V12_INTERNAL_FAILURE" did not (it has digits), so every unclassified
+#: stop was silently un-mailable -- that is how the 2026-11-24 outage passed
+#: without a single notice.
+_UNCLASSIFIED_STOP_REASON = "INTERNAL_FAILURE_UNCLASSIFIED"
+
+#: INSO session codes that mean "the ERP page or its CDP connection did not come
+#: up", not "a human must finish a login". Produced by the session guard when it
+#: cannot prove the shell; the site-deferral path already knows how to retry them.
+_INSO_TRANSIENT_SESSION_CODES = frozenset({
+    "LOGIN_PAGE_UNAVAILABLE", "AUTHENTICATED_SHELL_UNAVAILABLE", "BROWSER_TIMEOUT",
+    "INSO_LOGIN_RETRY_EXHAUSTED", "INSO_LOGIN_UNVERIFIED",
+})
+
+
+def _is_transient_inso_session_failure(exc) -> bool:
+    """Whether this fault is an INSO page/connection failure rather than a challenge.
+
+    On 2026-11-24 a quotation read hit `InsoAuthenticationError(
+    AUTHENTICATED_SHELL_UNAVAILABLE)`; the module boundary treated every
+    SecurityViolation as a shared stop, so the program sat dead for 25 hours over a
+    page that simply had not loaded. Only a real challenge or a rejected credential
+    is worth stopping everything for.
+    """
+
+    cursor, seen = exc, set()
+    while cursor is not None and id(cursor) not in seen:
+        seen.add(id(cursor))
+        if (isinstance(cursor, InsoAuthenticationError)
+                and getattr(cursor, "reason_code", "") in _INSO_TRANSIENT_SESSION_CODES):
+            return True
+        cursor = cursor.__cause__ or cursor.__context__
+    return False
+
+
+def _classified_stop_reason(exc) -> str:
+    """A shared stop's code, chosen so the notification review can accept it.
+
+    Prefers the real code from the cause chain (wrappers such as
+    "V13_INTERNAL_FAILURE" are skipped because of their digits), and otherwise says
+    plainly that the failure is unclassified.
+    """
+
+    cursor, seen = exc, set()
+    while cursor is not None and id(cursor) not in seen:
+        seen.add(id(cursor))
+        for attribute in ("reason", "reason_code"):
+            value = getattr(cursor, attribute, None)
+            if isinstance(value, str) and re.fullmatch(r"[A-Z_]{1,64}", value):
+                return value
+        cursor = cursor.__cause__ or cursor.__context__
+    return _UNCLASSIFIED_STOP_REASON
+
 
 class ProductionConfigurationError(RuntimeError):
     """Safe startup failure for missing local production configuration."""
@@ -189,7 +259,8 @@ def _login_alert_body(stop_reason: str) -> str:
     # Keep only closed status hints; never copy raw source remarks.
     if "台账" in stop_reason or stop_reason == "WORKFLOW_LEDGER_UNAVAILABLE":
         return "情况：本机订单台账不可用，相关业务已暂停。\n处理：请检查本机台账和运行提示；不要重发采购单。"
-    if stop_reason in {"V12_INTERNAL_FAILURE", "V13_INTERNAL_FAILURE", "QUOTE_INPUT_CONFIGURATION_REQUIRED",
+    if stop_reason in {_UNCLASSIFIED_STOP_REASON, "V12_INTERNAL_FAILURE", "V13_INTERNAL_FAILURE",
+                       "QUOTE_INPUT_CONFIGURATION_REQUIRED",
                        "SHEETS_SCHEMA_UNAVAILABLE"}:
         return "情况：本机配置、表格结构或处理结果尚未确认，相关业务已暂停。\n处理：请核对程序提示；不能据此判断网站登录失效。"
     if any(token in stop_reason for token in ("全局", "基础设施", "台账", "GLOBAL_STOP")):
@@ -280,10 +351,11 @@ class _LivePurchaseDraftWriter:
     prior hand-off occurred, so the draft is not replayed.
     """
 
-    def __init__(self, access, *, session_guard_factory=None, login_problem=None,
+    def __init__(self, access, *, session_guard_factory=None, entry_guard_factory=None, login_problem=None,
                  store: V12Store | None = None, observe=None, write_policy=None) -> None:
         self._access = access
         self._session_guard_factory = session_guard_factory
+        self._entry_guard_factory = entry_guard_factory
         self._login_problem = login_problem
         self._store = store
         self._observe = observe
@@ -313,8 +385,29 @@ class _LivePurchaseDraftWriter:
     def prepare(self, command):
         if self._observe is not None:
             self._observe("inquiry", "采购草稿与提交安全核验", site="INSO", order_ref=command.inquiry_id)
-        guard = self._guard()
-        if guard is not None:
+        # A failed handoff must never fall back to preparing a draft on the old page.
+        if self._entry_guard_factory is not None:
+            try:
+                guard = self._entry_guard_factory()
+                if guard is None:
+                    raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_PURCHASE_ENTRY_GUARD_MISSING")
+                status = guard.ensure_authenticated(force_login=True)
+            except V12Fault:
+                raise
+            except PageTargetCleanupError as exc:
+                raise V12Fault(FaultScope.GLOBAL_STOP, exc.reason) from exc
+            except Exception as exc:
+                raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_PURCHASE_ENTRY_FAILED") from exc
+            if status.outcome not in {InsoSessionOutcome.AUTHENTICATED, InsoSessionOutcome.RESTORED}:
+                if status.reason_code == "MANUAL_VERIFICATION_REQUIRED":
+                    return self._session_stale(command, status, phase="before")
+                reason = {
+                    "CREDENTIAL_REJECTED": "INSO_PURCHASE_ENTRY_CREDENTIAL_REJECTED",
+                    "AUTHENTICATED_SHELL_UNAVAILABLE": "INSO_PURCHASE_ENTRY_SHELL_UNVERIFIED",
+                }.get(status.reason_code, "INSO_PURCHASE_ENTRY_AUTH_UNCONFIRMED")
+                log_purchase_login_failure("before", status.reason_code, inquiry_id=command.inquiry_id)
+                raise V12Fault(FaultScope.GLOBAL_STOP, reason)
+        elif (guard := self._guard()) is not None:
             # Owner rule (2026-10-01): every INSO entry opens the ERP again and
             # re-establishes the login, because the session does not survive
             # between workflow steps and no cheaper signal about it can be
@@ -536,6 +629,27 @@ def _fault_detail(exc, limit=3):
     return " <- ".join(parts)
 
 
+#: Internal workflow sentinels that the task centre must never show raw. The
+#: stored value stays untouched (routing and retry logic compare it verbatim);
+#: only the Owner-facing projection is translated, and it names the blocked
+#: business, the cause and what happens next.
+_OPERATOR_REMARKS = {
+    "Research preparation requires manual handling":
+        "询价采购受阻：采购前 ERP 采购历史查询未完成，本单仍在队列；"
+        "程序会自动重试，查重通过前不会提交采购。原因与处理见“异常与通知”。",
+    "NO_MATCHING_PRODUCT": "调研无报价（未发采购）",
+    "SOURCE_UNAVAILABLE": "调研来源暂不可用，等待重试（未发采购）",
+    "RETRYABLE_FAILURE": "调研暂时失败，等待重试（未发采购）",
+    "RESEARCH_SOURCE_FAILURE": "调研来源失败，等待重试（未发采购）",
+}
+
+
+def _operator_remark(value):
+    if not isinstance(value, str) or not value:
+        return value or ""
+    return _OPERATOR_REMARKS.get(value, value)
+
+
 #: Manual order actions and what they actually need (RFQ-021-R3 P0-C):
 #: the module that must be enabled and every external write family they reach.
 #: ``edit`` writes a Google cell, ``purchase`` reruns a flow that ends in a
@@ -563,6 +677,8 @@ def _website_failure(exc):
         exc = exc.__cause__ or exc.__context__
     if any(isinstance(e, (sqlite3.Error, V12DatabaseError, ProductionConfigurationError)) for e in chain):
         return None
+    if any(isinstance(e, PageTargetCleanupError) for e in chain):
+        return "Browser/CDP"
     reasons = {getattr(e, "reason", "") for e in chain}
     if reasons & {"SHEETS_SCHEMA_UNAVAILABLE", "QUOTE_INPUT_LOCATION_INVALID",
                   "QUOTE_INPUT_LOCATION_BINDING_MISMATCH", "QUOTE_INPUT_METADATA_INVALID",
@@ -738,6 +854,12 @@ class ProductionBackend(GuiBackend):
         # Wall-clock first-fault time per site/reason.  The outage clock above is
         # monotonic and cannot be shown to the Owner or survive a restart.
         self._site_fault_since: dict[str, datetime] = {}
+        # RFQ-027: the pre-purchase ERP history query is its own fault.  It is
+        # recorded here, not inferred from the INSO outage clock, because a
+        # successful quotation read is not evidence that this query recovered.
+        # Keeping a separate start is also what makes the 45-minute owner notice
+        # measure the real blockage instead of the last unrelated INSO deferral.
+        self._inquiry_query_blocked_at: datetime | None = None
         self._fault_first_seen: dict[str, datetime] = {}
         self._fault_last_seen: dict[str, datetime] = {}
         self._fault_counts: dict[str, int] = {}
@@ -1379,12 +1501,13 @@ class ProductionBackend(GuiBackend):
                         begin_inquiry=self._begin_duplicate_check,
                         reset=self._close_inso_order_tab,
                         wait=self._stop.wait,
-                        on_success=lambda: self._site_recovered("INSO"),
+                        on_success=self._inquiry_query_recovered,
                     ),
                     research_facts=ResearchExcelFactsProvider(ResearchExcelOutput(self._excel)),
                     purchase_writer=_LivePurchaseDraftWriter(
                         self._inso_operation_access,
                         session_guard_factory=self._inso_purchase_session_guard,
+                        entry_guard_factory=lambda: self._inso_purchase_session_guard(fresh=True),
                         login_problem=self._manual_review,
                         store=self._v12_store,
                         observe=self._observe_stage,
@@ -1538,7 +1661,7 @@ class ProductionBackend(GuiBackend):
             self._set_health(("正常", "待命", "正常", "正常"), "正常")
 
             independent = cfg.get("v16_enabled", getattr(sys, "frozen", False)
-                and Path(sys.executable).stem == "INSO_V1.6") is True
+                and Path(sys.executable).stem in {"INSO_V1.6", "INSO_V1.7"}) is True
             if independent:
                 configured = cfg.get("module_intervals_seconds", {})
                 if not isinstance(configured, dict) or set(configured) - {"inquiry", "quotation", "tp"}:
@@ -1977,6 +2100,7 @@ class ProductionBackend(GuiBackend):
             from src.workflow.v13_integration import is_isolated_source_read_error
             recoverable_inso = isinstance(exc, V12Fault) and exc.reason == "INSO_QUERY_RETRIES_EXHAUSTED"
             recoverable_read = recoverable_inso or is_isolated_source_read_error(exc) or isinstance(exc, GoogleReadTargetUnavailable)
+            transient_session = _is_transient_inso_session_failure(exc)
             cause, seen = exc, set()
             while cause is not None and id(cause) not in seen:
                 if isinstance(cause, V12Fault) and not recoverable_inso and not is_isolated_source_read_error(exc):
@@ -1987,7 +2111,8 @@ class ProductionBackend(GuiBackend):
                     self._state = RunState.GLOBAL_STOP
                     self._stop.set()
                     raise
-                if (isinstance(cause, (sqlite3.Error, V12DatabaseError, SecurityViolation, ProductionConfigurationError))
+                if ((isinstance(cause, (sqlite3.Error, V12DatabaseError, ProductionConfigurationError))
+                        or (isinstance(cause, SecurityViolation) and not transient_session))
                         or getattr(cause, "reason", "") in {"MODULE_RESOURCE_OWNERSHIP_LOST",
                             "NOTIFICATION_WORKER_OWNERSHIP_LOST", "INSO_OPERATION_NOT_CLOSED",
                             "GOOGLE_OPERATION_NOT_CLOSED", "WORKFLOW_LEDGER_UNAVAILABLE",
@@ -2009,7 +2134,10 @@ class ProductionBackend(GuiBackend):
                     # and other modules alive even after hours of read failures.
                     # No permanent pause or source-wide outage claim is proved.
                     retry = None
-                    self._defer_website_poll(exc, runtime.poll_interval, notify=False, recoverable_read=True)
+                    self._defer_website_poll(
+                        exc, runtime.poll_interval, notify=False, recoverable_read=True,
+                        inquiry_query_exhausted=recoverable_inso and module == "inquiry",
+                    )
                 elif site != "Browser/CDP" and monotonic()-since >= 10800:
                     paused, retry, reason = True, None, f"{site}连续三小时未恢复，请人工处理"
                 elif not self._defer_website_poll(exc, timedelta(seconds=retry)):
@@ -2112,7 +2240,9 @@ class ProductionBackend(GuiBackend):
                 try:
                     login = CoreLoginBridge().login(INSO_SITE_ID)
                 except Exception:  # noqa: BLE001 - only the shared login bridge
-                    raise V12Fault(FaultScope.GLOBAL_STOP,"INSO_AUTHENTICATION_REQUIRED") from None
+                    login = None
+                if login is None:
+                    raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_QUOTATION_CREDENTIAL_UNAVAILABLE")
                 self.current = quotation_operations(browser_handle=handle,login=login)
                 return self.current.open(inquiry_id)
             def preserve(self):
@@ -3082,7 +3212,7 @@ class ProductionBackend(GuiBackend):
             raise InsoAuthenticationError("AUTHENTICATION_REQUIRED")
         return contexts[0]
 
-    def _inso_purchase_session_guard(self):
+    def _inso_purchase_session_guard(self, *, fresh=False):
         """Build the guard that owns in-run login recovery, once per session.
 
         Returns ``None`` when there is no session or no stored credential: the
@@ -3092,14 +3222,21 @@ class ProductionBackend(GuiBackend):
 
         session = self._inso_session
         if session is None:
+            if fresh:
+                raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_PURCHASE_ENTRY_SESSION_MISSING")
             return None
         cached = self._inso_guard
-        if cached is not None and cached[0] is session:
+        if not fresh and cached is not None and cached[0] is session:
             return cached[1]
         login = CoreLoginBridge().login(INSO_SITE_ID)
         if login is None:
+            if fresh:
+                raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_PURCHASE_ENTRY_CREDENTIAL_UNAVAILABLE")
             log.warning("no stored INSO credential: session recovery is unavailable")
             return None
+        if fresh:
+            self._return_purchase_read_page(session)
+            return self._purchase_entry_on_fresh_page(login)
         guard = InsoSessionGuard(
             login=login,
             context=self._inso_context,
@@ -3112,7 +3249,126 @@ class ProductionBackend(GuiBackend):
         self._inso_guard = (session, guard)
         return guard
 
-    def _reattach_inso_session(self, *, operation_page=None, owns_operation_page=False) -> None:
+    def _return_purchase_read_page(self, session):
+        """Return a completed read page before entering the purchase draft."""
+        # Revoke the old slot before making any call that can leave its native
+        # state uncertain. Module cleanup may still run after this exception.
+        self._inso_session = self._inso_guard = None
+        self._research_ready = False
+        reason = "CDP_PAGE_OWNERSHIP_UNCONFIRMED"
+        try:
+            self._page_admission.require_open()
+            page = session.operation_access().operation_page().page
+            if not session.owns_operation_page:
+                raise SecurityViolation("purchase read page is unowned")
+            if ("INSO" in self._site_manual_wait
+                    or (self._keepalive_protected_targets
+                        and self._page_target_id(page) in self._keepalive_protected_targets)):
+                reason = "CDP_PAGE_PROTECTED"
+                raise SecurityViolation("INSO_PURCHASE_READ_PAGE_PROTECTED")
+            reason = "CDP_PAGE_CLEANUP_UNCONFIRMED"
+            # Navigating this used shell to login can show its native leave prompt.
+            # The owned-tab close uses Chrome's normal close without beforeunload.
+            context = self._inso_context()
+            if not any(other is not page and not other.is_closed() for other in context.pages):
+                park_shared_cdp(context.browser)
+            session.close_owned_operation_tab()
+            if not page.is_closed():
+                raise SecurityViolation("INSO_OPERATION_NOT_CLOSED")
+        except PageTargetCleanupError as fault:
+            self._page_admission.invalidate(fault)
+            raise V12Fault(FaultScope.GLOBAL_STOP, fault.reason) from fault
+        except Exception as exc:  # noqa: BLE001 - an unproven page must survive all cleanup
+            kind = PageTargetCleanupError if reason == "CDP_PAGE_CLEANUP_UNCONFIRMED" else PageTargetOwnershipError
+            fault = kind((exc,))
+            fault.reason = reason
+            fault.__cause__ = exc
+            self._page_admission.invalidate(fault)
+            raise V12Fault(FaultScope.GLOBAL_STOP, reason) from fault
+
+    def _purchase_entry_on_fresh_page(self, login):
+        owner = "purchase-entry"
+        page = None
+        handle = self._browser_handle
+
+        def open_page():
+            nonlocal page
+            try:
+                context = self._inso_context()
+                page = new_background_page(context.browser, context, timeout_ms=10000, owner=owner)
+            except Exception as exc:
+                fault = exc if isinstance(exc, PageTargetCleanupError) else PageTargetCreationUncertain((exc,))
+                self._page_admission.invalidate(fault)
+                if fault is exc:
+                    raise
+                raise fault from exc
+            return page
+
+        def bind_page():
+            try:
+                if native_page_owner(page) != owner or page_owner(page) not in (None, owner):
+                    raise PageTargetOwnershipError((ValueError("PURCHASE_NEW_PAGE_OWNER_UNCONFIRMED"),))
+            except Exception as exc:
+                fault = exc if isinstance(exc, PageTargetCleanupError) else PageTargetOwnershipError((exc,))
+                self._page_admission.invalidate(fault)
+                if fault is exc:
+                    raise
+                raise fault from exc
+            try:
+                self._reattach_inso_session(
+                    operation_page=page, owns_operation_page=True,
+                    preserve_operation_page_on_failure=True,
+                )
+            except PageTargetCleanupError as fault:
+                self._page_admission.invalidate(fault)
+                raise
+            except Exception as exc:
+                fault = PageTargetOwnershipError((exc,))
+                fault.reason = "CDP_PAGE_REATTACH_UNCONFIRMED"
+                self._page_admission.invalidate(fault)
+                raise fault from exc
+
+        def failed(status):
+            self._inso_session = self._inso_guard = None
+            self._research_ready = False
+            try:
+                if page is not None and not page.is_closed():
+                    if status.reason_code in {
+                        "MANUAL_VERIFICATION_REQUIRED", "SESSION_IDENTITY_UNVERIFIED",
+                        "AUTHENTICATED_SHELL_UNAVAILABLE",
+                    }:
+                        self._protect_keepalive_pages((page,))
+                    else:
+                        self._reclaim_failed_purchase_page(page, owner)
+            except Exception as exc:
+                fault = exc if isinstance(exc, PageTargetCleanupError) else PageTargetCleanupError((exc,))
+                self._page_admission.invalidate(fault)
+                raise V12Fault(FaultScope.GLOBAL_STOP, fault.reason) from exc
+            finally:
+                if handle is not None:
+                    self._browser_handle = None
+                    try:
+                        handle.disconnect()
+                    except Exception as exc:  # noqa: BLE001 - never close Chrome to compensate
+                        log_step("purchase-entry-client-detach", cause=exc)
+
+        return InsoSessionGuard(login=login, context=self._inso_context, page=open_page,
+                               reattach=bind_page, on_failure=failed)
+
+    def _reclaim_failed_purchase_page(self, page, owner):
+        self._page_admission.require_open()
+        if (native_page_owner(page) != owner or page_owner(page) not in (None, owner)
+                or self._page_target_id(page) in self._keepalive_protected_targets
+                or "INSO" in self._site_manual_wait):
+            raise PageTargetOwnershipError((ValueError("PURCHASE_NEW_PAGE_OWNER_UNCONFIRMED"),))
+        bounded_browser_call(page, "close")
+        if not page.is_closed():
+            raise PageTargetCleanupError(())
+
+    def _reattach_inso_session(
+        self, *, operation_page=None, owns_operation_page=False,
+        preserve_operation_page_on_failure=False,
+    ) -> None:
         """Re-lease the verified shell after an in-run re-login.
 
         A lease is pinned to one page identity, so a login invalidates it even
@@ -3147,6 +3403,7 @@ class ProductionBackend(GuiBackend):
                 # away from it and races the lease we are trying to establish.
                 operation_page=operation_page,
                 owns_operation_page=owns_operation_page,
+                preserve_operation_page_on_failure=preserve_operation_page_on_failure,
             )
             self._research_ready = True
         self._set_health(("正常", "已连接", "正常", "正常"), "正常")
@@ -3196,11 +3453,23 @@ class ProductionBackend(GuiBackend):
         return SaveReconciliationTarget(item.mpn, brand, item.quantity)
 
     def _site_recovered(self, site):
+        # RFQ-027: generic INSO recovery stays independent -- a successful
+        # quotation/TP/Research read really does clear the generic INSO outage.
+        # It must not, however, settle the pre-purchase query incident: that one
+        # has its own evidence and its own 45-minute clock. Narrowing happens by
+        # diagnostic identity so neither recovery can erase the other.
+        if site == "INSO":
+            self._hydrate_fault_diagnostics()
+        blocked = site == "INSO" and self._inquiry_query_blocked_at is not None
         # RFQ-021-R5: an incident record can carry per-order evidence about any
         # order on that site. A scoped trial settles the program-level incidents
         # (and its own orders) but leaves an out-of-scope order's alert evidence
         # exactly as it was; an unscoped run keeps the historical behaviour.
-        if self._v12_store is not None and callable(getattr(self._v12_store, "resolve_incidents", None)):
+        # A module-wide settle is skipped while the procurement query is still
+        # blocked; the per-diagnostic path below then settles only the generic
+        # ones and leaves that incident active.
+        if (not blocked and self._v12_store is not None
+                and callable(getattr(self._v12_store, "resolve_incidents", None))):
             if getattr(self, "_enforce_scope", False):
                 scope = getattr(self, "_run_scope", None)
                 self._v12_store.resolve_incidents(
@@ -3212,7 +3481,36 @@ class ProductionBackend(GuiBackend):
             self._site_outages.pop(site, None)
             self._site_manual_wait.discard(site)
             self._site_fault_since.pop(site, None)
-        self._resolve_faults(site=site)
+        self._resolve_faults(
+            site=site,
+            skip_codes=(_PROCUREMENT_QUERY_FAULT,) if blocked else ())
+
+    def _inquiry_query_recovered(self):
+        """Clear the pre-purchase query blockage after the query itself worked.
+
+        Called only when an ERP procurement-history query returned a settled
+        answer (duplicate or not). It is the single recovery basis for
+        ``INSO_INQUIRY_QUERY_WAITING_RECOVERY``, and it settles only that
+        diagnostic -- generic INSO faults keep their own evidence and their own
+        recovery path.
+        """
+
+        self._hydrate_fault_diagnostics()
+        with self._lock:
+            blocked = self._inquiry_query_blocked_at
+            self._inquiry_query_blocked_at = None
+            others = tuple(
+                item for item in self._faults
+                if item.active and item.site == "INSO"
+                and item.code != _PROCUREMENT_QUERY_FAULT)
+            if not others and "INSO" not in self._site_manual_wait:
+                # The outage entry existed only because this query failed.
+                self._site_outages.pop("INSO", None)
+                self._site_fault_since.pop("INSO", None)
+        if blocked is not None:
+            log.info("Pre-purchase ERP query recovered after %.0f s",
+                     max(0.0, (utc_now() - blocked).total_seconds()))
+        self._resolve_faults(reason=_PROCUREMENT_QUERY_FAULT)
 
     def _check_site_recovery(self, rc=None, cfg=None):
         with self._lock:
@@ -3270,7 +3568,8 @@ class ProductionBackend(GuiBackend):
             return False
         return True
 
-    def _defer_website_poll(self, exc, interval, *, notify=True, recoverable_read=False):
+    def _defer_website_poll(self, exc, interval, *, notify=True, recoverable_read=False,
+                            inquiry_query_exhausted=False):
         site = _website_failure(exc)
         if site is None:
             return False
@@ -3288,6 +3587,8 @@ class ProductionBackend(GuiBackend):
                 return True  # Explicit Owner stop always wins over automatic recovery.
             since = self._site_outages.setdefault(site, monotonic())
             self._site_fault_since.setdefault(site, utc_now())
+            if inquiry_query_exhausted and self._inquiry_query_blocked_at is None:
+                self._inquiry_query_blocked_at = utc_now()
             if not recoverable_read and site != "Browser/CDP" and monotonic() - since >= 3 * 60 * 60:
                 return False
             cause, visited = exc, set()
@@ -3304,9 +3605,13 @@ class ProductionBackend(GuiBackend):
             self._next_poll_at = utc_now() + interval
             detail = ("等待人工完成登录或验证，程序会自动检查恢复；不会自动重复提交。"
                       if site in self._site_manual_wait else
+                      "采购前 ERP 查询未成功，订单仍在采购队列；程序会自动重试，"
+                      "查重未通过前不会提交采购。" if inquiry_query_exhausted else
                       "必要操作暂未成功，等待下一轮恢复；不会自动重复提交。")
             overall = ("表格读取未完成，等待下一轮重试"
-                       if site == "Google Sheets" and recoverable_read else f"等待{site}恢复")
+                       if site == "Google Sheets" and recoverable_read else
+                       "询价采购等待 ERP 查询恢复" if inquiry_query_exhausted else
+                       f"等待{site}恢复")
             self._health = HealthReport(tuple(
                 HealthItem(name, "等待恢复" if name == site or name == "Research" else "待命", detail)
                 for name in self._components()), overall)
@@ -3324,15 +3629,32 @@ class ProductionBackend(GuiBackend):
             # The sheet is reachable; the program's own page channel is not. Say
             # so, instead of reporting a Google outage the Owner can disprove.
             reason = "GOOGLE_PAGE_UNRESPONSIVE"
+        if inquiry_query_exhausted:
+            reason = "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
         log.warning("Website recovery deferred", extra={
             "runtime_reason": reason, "runtime_cause": type(exc).__name__,
+            "runtime_trigger": exc.reason if isinstance(exc, V12Fault) else None,
             "runtime_stage": _failure_stage_label(exc) or "",
             "runtime_chain": _failure_chain(exc)})
         # A deferral that sends no mail and raises no alert is still a fault the
         # Owner must be able to read in the GUI. After the TLS fix this is the
         # most common fault path, so silence here would be a hole, not a feature:
         # record it locally, never mail it, never alert an order, keep the run.
-        if recoverable_read or not notify:
+        if inquiry_query_exhausted:
+            diagnostic = self._record_fault_diagnostic(
+                reason, site=site, stage="采购前 ERP 查询",
+                cause_class=self._fault_cause_label(exc),
+                escalation="本轮已推迟。持续 45 分钟仍未恢复时，按既有规则通知负责人。",
+                external_effect="本次查询未完成，未新增外部写入意图",
+                impact="受阻订单仍在采购队列；报价与 TP 保持各自调度。",
+                next_retry_at=utc_now() + interval, deferred=True,
+            )
+            if self._v13_ledger_ready:
+                self._notify_runtime_fault(
+                    f"{self._run_id or 'run'}:{site}:{since}", reason,
+                    at=utc_now(), diagnostic=diagnostic,
+                )
+        elif recoverable_read or not notify:
             self._record_fault_diagnostic(reason, site=site,
                 stage=_failure_stage_label(exc),
                 cause_class=self._fault_cause_label(exc),
@@ -3412,13 +3734,21 @@ class ProductionBackend(GuiBackend):
             still_out = set(self._site_outages)
         for site in sites:
             if site not in still_out:
-                self._resolve_faults(site=site)
+                # A completed quotation proves generic INSO reads work; it is
+                # not evidence that the pre-purchase query recovered. After a
+                # restart the outage map is empty, so this is the path that used
+                # to settle the still-blocked procurement incident.
+                self._resolve_faults(
+                    site=site,
+                    skip_codes=(_PROCUREMENT_QUERY_FAULT,) if site == "INSO" else ())
 
-    def _resolve_faults(self, *, site=None, reason=None):
+    def _resolve_faults(self, *, site=None, reason=None, skip_codes=()):
         """Mark a recovered fault resolved and persist that evidence.
 
         The page must not show history as live, and a restart must not either:
         the same incident row that carries the diagnostic is settled here.
+        ``skip_codes`` narrows a site-wide recovery to the faults it actually
+        disproved, so one operation's success never closes another's incident.
         """
 
         settled = []
@@ -3426,7 +3756,8 @@ class ProductionBackend(GuiBackend):
             updated, changed = [], False
             for item in self._faults:
                 match = (reason is not None and item.code == reason) or (
-                    reason is None and site is not None and item.site == site)
+                    reason is None and site is not None and item.site == site
+                    and item.code not in skip_codes)
                 if match and item.recovered_at is None:
                     item = replace(item, recovered_at=utc_now().isoformat(),
                                    phase="已恢复", next_retry_at=None)
@@ -3524,6 +3855,17 @@ class ProductionBackend(GuiBackend):
             known = {item.code for item in self._faults}
             restored = tuple(item for item in historical if item.code not in known)
             self._faults = self._faults + restored[:12 - len(self._faults)] if restored else self._faults
+            # Restore the pre-purchase query clock from its own unresolved
+            # incident, so a restart neither resets the 45-minute notice nor
+            # silently cancels a notice that was already waiting to send.
+            for item in historical:
+                if (item.code == "INSO_INQUIRY_QUERY_WAITING_RECOVERY" and item.first_seen
+                        and self._inquiry_query_blocked_at is None):
+                    try:
+                        self._inquiry_query_blocked_at = datetime.fromisoformat(item.first_seen)
+                    except (TypeError, ValueError):
+                        pass
+                    break
 
     def accept_market_fault(self, fault):
         """Original owner consumes immutable actor fault via existing stop path.
@@ -3611,7 +3953,7 @@ class ProductionBackend(GuiBackend):
         self._notify()
         # A shared fault is not a failure of the last historical order.
         fault_inquiry = self._active_inso_inquiry
-        reason = "V12_INTERNAL_FAILURE"
+        reason = _UNCLASSIFIED_STOP_REASON
         cause = exc
         while cause is not None:
             if isinstance(cause, V12Fault):
@@ -3642,9 +3984,14 @@ class ProductionBackend(GuiBackend):
         if prolonged and page_fault is None and safety_reason is None:
             reason = {"INSO": "INSO_OUTAGE_THREE_HOURS", "Google Sheets": "GOOGLE_OUTAGE_THREE_HOURS",
                       "IC.net": "IC_NET_OUTAGE_THREE_HOURS", "汇率网站": "FX_OUTAGE_THREE_HOURS"}[site]
+        if not (isinstance(reason, str) and re.fullmatch(r"[A-Z_]{1,64}", reason)):
+            # "V13_INTERNAL_FAILURE" cannot be recorded as-is (digits), so keep the
+            # deepest code the chain can actually name instead of a generic sentinel
+            # the notification review would reject.
+            reason = _classified_stop_reason(exc)
         shared_fault = self._stop.is_set() and self._state in {RunState.GLOBAL_STOP, RunState.MODULE_PAUSED}
         self._runtime_stop_reason = reason
-        safe_reason = reason if isinstance(reason, str) and re.fullmatch(r"[A-Z_]{1,64}", reason) else "V12_INTERNAL_FAILURE"
+        safe_reason = reason if isinstance(reason, str) and re.fullmatch(r"[A-Z_]{1,64}", reason) else _UNCLASSIFIED_STOP_REASON
         root_cause, visited = exc, set()
         while root_cause.__cause__ is not None and id(root_cause) not in visited:
             visited.add(id(root_cause))
@@ -3725,8 +4072,15 @@ class ProductionBackend(GuiBackend):
         fault = V12Fault(FaultScope.GLOBAL_STOP, reason)
         if site == "INSO" and any(token in lower for token in (
                 "需要人工验证", "验证码", "manual_verification", "credential_rejected",
-                "session_identity_unverified", "没有可用的登录凭据", "captcha", "otp",
-                "security_event", "credential", "verification", "interactive", "verified_session", "login_rejected")):
+                "session_identity_unverified", "session_stale", "没有可用的登录凭据",
+                "captcha", "otp",
+                "security_event", "credential", "verification", "interactive", "verified_session", "login_rejected",
+                # Measured 2026-11-26: the guard could not prove the page it had
+                # landed on because the ERP moved its login and list URLs. That
+                # is a session failure the Owner must hear about -- it used to
+                # fall outside every token here, so the program wrote one local
+                # log line and stayed "alive" for a day with nothing processed.
+                "authenticated_shell_unavailable", "login_page_unavailable")):
             self._site_manual_wait.add(site)
         with self._lock:
             self._manual_inquiries.add(inquiry_id)
@@ -3800,7 +4154,7 @@ class ProductionBackend(GuiBackend):
                     historical.total_price if historical else None,
                     status,
                     historical.sources if historical else (),
-                    historical.remark if historical else (item.last_error or ""),
+                    historical.remark if historical else _operator_remark(item.last_error),
                     self._run_id or "",
                     historical.importance if historical else item.importance_raw,
                     historical.processed_at if historical else None,
@@ -4141,7 +4495,7 @@ class ProductionBackend(GuiBackend):
                 and self._state in {RunState.GLOBAL_STOP, RunState.MODULE_PAUSED}):
             stalled = reason == "PROGRAM_OPERATION_STALLED"
             internal_fault = reason not in RUNTIME_SAFETY_REASONS
-            actual_reason = reason if re.fullmatch(r"[A-Z_]{1,64}", reason) else "V12_INTERNAL_FAILURE"
+            actual_reason = reason if re.fullmatch(r"[A-Z_]{1,64}", reason) else _UNCLASSIFIED_STOP_REASON
             browser_fault = reason.startswith("CDP_PAGE_")
             auth_fault = reason == "GOOGLE_AUTHENTICATION_REQUIRED"
             stop_key = "program-safety-stop:"+("operation-progress" if stalled else "runtime-operation" if internal_fault else "google-login" if auth_fault else "browser-operation" if browser_fault else "google-operation")
@@ -4164,6 +4518,10 @@ class ProductionBackend(GuiBackend):
                     "自动业务已停止，具体内部原因待核对；不能据此判断Google整体不可用，也未据此判定任何订单写入结果。" if internal_fault else
                     "程序未能通过Google登录或访问权限核验，已停止自动业务；不能据此判断Google整体不可用，未据此判定任何订单写入结果。" if auth_fault else
                     "尚不能确认专属页面创建、身份或收口；不能据此判断Google整体不可用，也不能推断订单写入成功或失败。") }
+            if diagnostic is not None and (reason.startswith("INSO_PURCHASE_")
+                    or reason in {"CDP_PAGE_PROTECTED", "CDP_PAGE_REATTACH_UNCONFIRMED"}):
+                proof["action"] = diagnostic.action
+                proof["uncertainty"] = "当前订单未进入采购草稿。其他在途业务的写入结果仍以台账为准。"
         elif manual_login:
             proof = self._fault_evidence(inquiry, reason, at=at, event="native-manual-login", module="INSO") if manual_site == "INSO" else None
             if (proof is None and self._v13_ledger_ready and self._run_id and not self._closed and not self._owner_stop_requested
@@ -4177,29 +4535,79 @@ class ProductionBackend(GuiBackend):
                     "action": f"请在原Chrome完成已确认的{manual_site}登录或人工验证；不要重复提交采购。",
                     "uncertainty": "相关来源操作尚未恢复；不能据此推断任何订单已发送或失败。"}
         elif site and (reason.endswith(("WAITING_RECOVERY", "OUTAGE_THREE_HOURS")) or reason == "GOOGLE_READ_RETRY_EXHAUSTED"):
-            incident_key = f"program-blocked:{site}"
-            # Only a previously bound active task can establish affected business.
-            # Read failures are not evidence that Google as a whole is unavailable.
-            # RFQ-021-R4: the incident record itself is program-wide, but its
-            # per-order proof must not attach to an order this run was not asked
-            # to touch -- that would be an event/alert on out-of-scope history.
-            candidates = [i for i in self._store.all_items()
-                if i.status.value in {"QUEUED", "RETRY_WAIT", "RESEARCHING"}
-                and self._order_in_scope(i.inquiry_id)] if self._store else []
-            for item in candidates:
-                current = self._current_mail_source(item.inquiry_id, at, module="inquiry", persistent=True)
-                if current is not None and current[1].cells.get(worksheet_schema(item.record_identity.worksheet.worksheet).status_column) == "未发":
-                    proof = {"incident_key": incident_key, "inquiry_id": item.inquiry_id,
-                        "category": "persistent_stop", "module": site, "business_module": "inquiry",
-                        "source_binding": binding_key(item.record_identity),
-                        "inquiry_day": str(current[4]), "reason_code": "PROGRAM_OPERATION_BLOCKED",
-                        "original_event": incident_key, "last_success": current[2].isoformat(),
-                        "current_business": True, "verified": True, "uncertainty": "当前订单来源已在本轮核实；无法据此判断Google整站可用性",
-                        "action": "请检查原程序的读取/授权提示，并核对受保护订单；不要重发采购。"}
-                    break
+            # The pre-purchase query has its own identity and its own clock: a
+            # later INSO read succeeding must not look like its recovery.
+            procurement_query = reason == "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+            incident_key = (f"program-blocked:{site}:procurement-query"
+                            if procurement_query else f"program-blocked:{site}")
+            # How long *this* outage has lasted, from the moment the site first
+            # failed. Cycle counts cannot stand in for it: inquiry and quotation
+            # carry different cycle ids, so the same quarter hour can contribute
+            # two occurrences and "three cycles" could mean twenty minutes.
+            blocked_since = ((self._inquiry_query_blocked_at
+                              or self._site_fault_since.get(site))
+                             if procurement_query
+                             else self._site_fault_since.get(site)) or at
+            if site == "Browser/CDP":
+                # A stuck browser stops every browser task at once, so the
+                # affected business is the program, not one order. Gating this on
+                # a pending purchase order made the notice impossible exactly when
+                # only quotation work (or nothing) was waiting.
+                proof = {"incident_key": incident_key,
+                    "category": "resource_stop", "module": site, "business_module": "browser",
+                    "reason_code": "PROGRAM_OPERATION_BLOCKED",
+                    "original_event": incident_key,
+                    "blocked_since": blocked_since.isoformat(),
+                    "current_business": True, "verified": True,
+                    "action": ("请关闭该 Chrome 的窗口（不必强杀进程，程序会自行重连），"
+                               "不要更换浏览器配置或另开 Chrome；恢复后本轮会继续，不要重发采购。"),
+                    "uncertainty": "浏览器通道本轮不可用；不能据此判断Google整体不可用，也未据此判定任何订单写入结果。"}
+            elif reason != "INSO_INQUIRY_QUERY_WAITING_RECOVERY":
+                # Only a previously bound active task can establish affected business.
+                # Read failures are not evidence that Google as a whole is unavailable.
+                # RFQ-021-R4: the incident record itself is program-wide, but its
+                # per-order proof must not attach to an order this run was not asked
+                # to touch -- that would be an event/alert on out-of-scope history.
+                candidates = [i for i in self._store.all_items()
+                    if i.status.value in {"QUEUED", "RETRY_WAIT", "RESEARCHING"}
+                    and self._order_in_scope(i.inquiry_id)] if self._store else []
+                for item in candidates:
+                    current = self._current_mail_source(item.inquiry_id, at, module="inquiry", persistent=True)
+                    if current is not None and current[1].cells.get(worksheet_schema(item.record_identity.worksheet.worksheet).status_column) == "未发":
+                        proof = {"incident_key": incident_key, "inquiry_id": item.inquiry_id,
+                            "category": "persistent_stop", "module": site, "business_module": "inquiry",
+                            "source_binding": binding_key(item.record_identity),
+                            "inquiry_day": str(current[4]), "reason_code": "PROGRAM_OPERATION_BLOCKED",
+                            "original_event": incident_key, "last_success": current[2].isoformat(),
+                            "current_business": True, "verified": True, "uncertainty": "当前订单来源已在本轮核实；无法据此判断Google整站可用性",
+                            "action": "请检查原程序的读取/授权提示，并核对受保护订单；不要重发采购。"}
+                        break
+            if proof is None and site == "INSO":
+                # Keep the established program-level incident when there is no
+                # verified per-order evidence, or the blocked action is a read.
+                proof = {"incident_key": incident_key,
+                    "category": "resource_stop", "module": site, "business_module": "inquiry",
+                    "reason_code": "PROGRAM_OPERATION_BLOCKED",
+                    "original_event": incident_key,
+                    "blocked_since": blocked_since.isoformat(),
+                    "procurement_query": procurement_query,
+                    "current_business": True, "verified": True,
+                    "action": ("请确认程序使用的 Chrome 能正常打开 ERP 页面并保持登录；"
+                               "程序会自动重试，恢复后本轮继续，不要重发采购。"),
+                    "uncertainty": (
+                        "采购前 ERP 查询重试耗尽，具体出错环节待核对；查询失败未触发提交。"
+                        if reason == "INSO_INQUIRY_QUERY_WAITING_RECOVERY"
+                        else "ERP 页面/会话本轮不可用；不能据此判断任何订单写入成功或失败。")}
             if proof is not None:
+                # Browser/CDP is a wait-only site: it is excluded from the
+                # three-hour escalation on purpose, so without this line it could
+                # never tell anyone. It stayed silent through a 2h21m stall on
+                # 2026-11-22 while the Owner had to notice by himself.
+                # The hold-back is the outage duration, not a cycle count: see
+                # _BROWSER_BLOCK_NOTICE_AFTER.
                 proof.update(active=True, verified_at=at.isoformat(), retries_exhausted=True,
-                             needs_owner=reason.endswith("OUTAGE_THREE_HOURS"))
+                             needs_owner=(reason.endswith("OUTAGE_THREE_HOURS")
+                                          or (proof.get("category") == "resource_stop")))
         # One durable, Owner-readable record per fault.  It rides the existing
         # incident row instead of a second, divergent state store.
         if diagnostic is None:
@@ -4272,7 +4680,7 @@ class ProductionBackend(GuiBackend):
                     or (proof.get("stop_reason") != self._runtime_stop_reason
                         if proof.get("stop_reason") != "PROGRAM_INTERNAL_STOP" else
                         proof.get("actual_stop_reason") != (self._runtime_stop_reason if isinstance(self._runtime_stop_reason, str)
-                            and re.fullmatch(r"[A-Z_]{1,64}", self._runtime_stop_reason) else "V12_INTERNAL_FAILURE"))
+                            and re.fullmatch(r"[A-Z_]{1,64}", self._runtime_stop_reason) else _UNCLASSIFIED_STOP_REASON))
                     or not self._stop.is_set()
                     or self._state not in {RunState.GLOBAL_STOP, RunState.MODULE_PAUSED}
                     or {r.address.strip().casefold() for r in command.recipients} != {"linan229@qq.com"}):
@@ -4312,6 +4720,33 @@ class ProductionBackend(GuiBackend):
                     or not self._v12_store.quotation_event_active(command.inquiry_id, proof.get("original_event"), "UPDATE_RESULT_UNCONFIRMED")
                     or not self._v12_store.unknown_write_active(command.inquiry_id, proof.get("original_event"))):
                 return "EVENT_RECOVERED"
+            return None
+        if proof.get("category") == "resource_stop":
+            # A program-level resource outage: no order has to be involved, so the
+            # only evidence that matters is "still the same outage, and by now it
+            # has lasted long enough".
+            if (proof.get("module") not in {"Browser/CDP", "INSO"}
+                    or command.inquiry_id is not None
+                    or proof.get("reason_code") != "PROGRAM_OPERATION_BLOCKED"
+                    or {r.address.strip().casefold() for r in command.recipients} != {"linan229@qq.com"}):
+                return "RESOURCE_EVENT_UNVERIFIED"
+            if proof.get("procurement_query") is True:
+                # The durable incident and its original clock survive a restart,
+                # while the in-memory site map does not. Only the query's own
+                # successful run may clear this flag.
+                if self._inquiry_query_blocked_at is None:
+                    return "EVENT_NOT_CURRENT"
+            elif proof["module"] not in self._site_outages:
+                return "EVENT_NOT_CURRENT"
+            since = proof.get("blocked_since")
+            try:
+                since_at = datetime.fromisoformat(since) if isinstance(since, str) else None
+            except ValueError:
+                since_at = None
+            if since_at is None or since_at.tzinfo is None or since_at > now:
+                return "RESOURCE_EVENT_UNVERIFIED"
+            if now - since_at < _BROWSER_BLOCK_NOTICE_AFTER:
+                return "CURRENT_REVIEW_PENDING"
             return None
         if proof.get("category") == "persistent_stop":
             item = self._store.get_by_inquiry_id(command.inquiry_id)

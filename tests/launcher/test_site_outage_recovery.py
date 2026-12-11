@@ -127,6 +127,32 @@ def test_database_cause_cannot_be_mislabeled_as_site_outage():
     assert _website_failure(failure) is None
 
 
+def test_an_unprovable_inso_shell_reaches_the_owner_instead_of_a_local_log_line(
+        tmp_path, monkeypatch):
+    """Measured 2026-11-26: this reason fell outside every manual-wait token.
+
+    The guard had submitted a login the ERP accepted, but could not prove the
+    page it landed on after the ERP moved its login and list URLs. The program
+    wrote one local log line and kept polling for a day; the Owner heard
+    nothing. A session failure this confirmed is program news.
+    """
+
+    backend = ProductionBackend(root=tmp_path)
+    notified = []
+    monkeypatch.setattr(
+        backend, '_notify_runtime_fault',
+        lambda *args, **kwargs: notified.append((args, kwargs)),
+    )
+    monkeypatch.setattr(backend, '_alert_owner_of_login', lambda **kw: None)
+
+    backend._manual_review('synthetic', 'INSO：AUTHENTICATED_SHELL_UNAVAILABLE')
+
+    assert 'INSO' in backend._site_manual_wait
+    assert len(notified) == 1
+    assert notified[0][1]['at'] is not None
+    backend.shutdown()
+
+
 def test_human_inso_challenge_only_probes_without_credential_or_business_retry(tmp_path, monkeypatch):
     backend = ProductionBackend(root=tmp_path)
     monkeypatch.setattr(backend, '_alert_owner_of_login', lambda **kw: None)

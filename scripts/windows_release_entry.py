@@ -272,6 +272,21 @@ def _idle_self_check() -> int:
         backend.shutdown()
 
 
+def _cdp_artifact_usage(root):
+    """Summarize diagnostics without recording any artifact contents."""
+    entries = list(root.rglob("*"))
+    files = [path for path in entries if path.is_file()]
+    directories = [path for path in entries if path.is_dir()]
+    return {
+        "files": len(files),
+        "directories": len(directories),
+        "bytes": sum(path.stat().st_size for path in files),
+        "open_directory_names": sorted(
+            path.name for path in directories if path.parent == root and path.name.startswith("cdp-")
+        ),
+    }
+
+
 def _cdp_self_check() -> int:
     """Prove the frozen driver attaches; never launch/close Chrome or run business."""
     from src.core.app_paths import app_root, runtime_config_path
@@ -284,17 +299,26 @@ def _cdp_self_check() -> int:
 
     root = app_root()
     handle = None
-    report = {"connected": False, "business_started": False}
+    artifacts = root / "runtime" / "playwright-artifacts"
+    report = {
+        "connected": False,
+        "business_started": False,
+        "artifact_path": str(artifacts.resolve()),
+        "artifacts_before": _cdp_artifact_usage(artifacts),
+    }
     try:
         config = json.loads(runtime_config_path("production.json", root=root).read_text(encoding="utf-8"))
         research = load_runtime_config(runtime_config_path("research.json", root=root))
         if _read_cdp_version(research.cdp.cdp_url) is None:
             raise BrowserBootstrapError("CDP_ATTACH_FAILED")
         # A diagnostic only attaches to the already-running fixed session.
-        handle = acquire_cdp_browser(research.cdp.cdp_url, root, config, probe=lambda _: True)
+        handle = acquire_cdp_browser(
+            research.cdp.cdp_url, root, config, probe=lambda _: True, no_defaults=True
+        )
         report.update(connected=handle.browser.is_connected(),
                       unique_context=len(handle.browser.contexts) == 1,
-                      page_count=sum(len(context.pages) for context in handle.browser.contexts))
+                      page_count=sum(len(context.pages) for context in handle.browser.contexts),
+                      artifacts_connected=_cdp_artifact_usage(artifacts))
     except Exception as exc:  # noqa: BLE001 - never persist raw browser/provider exceptions
         reason = getattr(exc, "reason_code", None)
         report["reason"] = reason if isinstance(reason, str) and re.fullmatch(r"[A-Z_]+", reason) else "CDP_CHECK_FAILED"
@@ -302,6 +326,7 @@ def _cdp_self_check() -> int:
     finally:
         if handle is not None:
             handle.disconnect()  # No Browser.close, tab cleanup, workflow or SMTP.
+    report["artifacts_after"] = _cdp_artifact_usage(artifacts)
     directory = root / "runtime" / "logs"
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "v13-cdp-self-check.json").write_text(json.dumps(report), encoding="utf-8")

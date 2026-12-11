@@ -58,7 +58,7 @@ def test_new_cdp_page_stays_in_background_and_detaches_session() -> None:
     )
     assert page is not None
     assert session.calls == [
-        ("Target.createTarget", {"url": session.calls[0][1]["url"], "background": True})
+        ("Target.createTarget", {"url": session.calls[0][1]["url"], "background": True, "focus": False})
     ]
     assert session.detached
 
@@ -75,6 +75,7 @@ def test_new_cdp_page_targets_isolated_browser_context() -> None:
             {
                 "url": session.calls[0][1]["url"],
                 "background": True,
+                "focus": False,
                 "browserContextId": "ephemeral-context",
             },
         )
@@ -156,7 +157,7 @@ def test_windowless_first_target_is_minimized_without_activation_or_foreground_f
     new_background_page(SimpleNamespace(new_browser_cdp_session=lambda: session),
                         context, timeout_ms=1234)
     assert session.calls == [("Target.createTarget", {
-        "url": session.calls[0][1]["url"], "background": True,
+        "url": session.calls[0][1]["url"], "background": True, "focus": False,
         "newWindow": True, "windowState": "minimized",
     })]
     assert session.detached

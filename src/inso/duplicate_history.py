@@ -39,7 +39,7 @@ from src.core import (
 )
 from src.core.mpn import inso_lookup_query, lookup_mpn_matches, lookup_mpn_prefix
 
-from .session import InsoOperationAccess, SecurityViolation
+from .session import InsoOperationAccess, SecurityViolation, is_inso_list_url
 
 # ---------------------------------------------------------------------------
 # Verified read-only selectors (read-only discovery, 2026-09-26)
@@ -55,9 +55,11 @@ EXACT_MATCH_CHECKBOX = "#nolike"
 #: ``查询`` button.
 QUERY_BUTTON = "#select_btns"
 
-# Exact, read-only request confirmed in the authenticated INSO shell.
+# Exact, read-only request confirmed in the authenticated INSO shell. The ERP
+# moved this from /services/innerEnquiry/yewuxj.ashx on 2026-12-02; the old path
+# now answers 404.
 EXACT_HISTORY_REQUEST_URL = (
-    "/services/innerEnquiry/yewuxj.ashx"
+    "/api/innerenquiry/yewuxj/actions"
     "?action=List_Detail&BillPage=YeWuXJ"
 )
 
@@ -613,17 +615,50 @@ class PlaywrightProcurementHistoryPage:
             if value <= 0:
                 raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
             return value
-        if not urlsplit(frame.url).path.casefold().endswith(BUSINESS_INQUIRY_LIST_PATH.casefold()):
+        if not is_inso_list_url(frame.url):
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.HISTORY_LIST_UNAVAILABLE)
         if not bounded_browser_call(frame.locator("#DetailField_FenLan"), 'input_value'):
             bounded_browser_call(frame, 'wait_for_function', "() => !!document.querySelector('#DetailField_FenLan')?.value", timeout=remaining_ms())
         if bounded_browser_call(frame.locator("#DetailField_FenLan"), 'input_value') != "PartNo":
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.RECORD_FIELDS_INVALID)
+        # The ERP's own ``search()`` copies the hidden model into the visible
+        # layout box before serializing the form. Since the 2026-12-02 rebuild the
+        # visible box no longer writes back, so filling only the layout left the
+        # model empty, the list unfiltered and the tab querying another row's
+        # MPN. Set both fields in the DOM without moving focus into the layout input.
         field = frame.locator("#DetailFieldValue_layout")
-        bounded_browser_call(field, 'fill', target_mpn, timeout=self._timeout_ms)
-        if bounded_browser_call(field, 'input_value') != target_mpn:
+        bounded_browser_call(field, 'wait_for', state="visible", timeout=remaining_ms())
+        state = bounded_browser_call(frame, 'evaluate', """target => {
+            const model = document.querySelector('#DetailFieldValue');
+            const layout = document.querySelector('#DetailFieldValue_layout');
+            if (!(model instanceof HTMLInputElement) || !(layout instanceof HTMLInputElement)
+                || layout.disabled || layout.readOnly) return null;
+            model.value = target;
+            layout.value = target;
+            model.dispatchEvent(new Event('input', {bubbles: true}));
+            layout.dispatchEvent(new Event('input', {bubbles: true}));
+            return {model: model.value, layout: layout.value};
+        }""", target_mpn)
+        if (not isinstance(state, dict) or state.get("model") != target_mpn
+                or state.get("layout") != target_mpn):
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
-        bounded_browser_call(frame.locator('#tab_b_li2 > a'), 'click', timeout=self._timeout_ms)
+        def click_read_control(selector):
+            control = frame.locator(selector)
+            bounded_browser_call(control, 'wait_for', state="visible", timeout=remaining_ms())
+            # These controls only select and page the history query. Dispatch
+            # the site's click handler without injecting a native mouse event.
+            clicked = bounded_browser_call(control, 'evaluate', """element => {
+                if (!(element instanceof HTMLElement) || !element.isConnected
+                    || !element.getClientRects().length
+                    || getComputedStyle(element).visibility !== 'visible'
+                    || element.closest(':disabled, [aria-disabled="true"], .layui-disabled')) return false;
+                element.click();
+                return true;
+            }""", timeout=remaining_ms())
+            if clicked is not True:
+                raise InsoDuplicateHistoryError(DuplicateHistoryFailure.QUERY_SETTLEMENT_UNCONFIRMED)
+
+        click_read_control('#tab_b_li2 > a')
         if bounded_browser_call(frame, 'evaluate', "() => String(tab_b_id)") != "4":
             raise InsoDuplicateHistoryError(DuplicateHistoryFailure.HISTORY_LIST_UNAVAILABLE)
 
@@ -632,10 +667,13 @@ class PlaywrightProcurementHistoryPage:
             query = parse_qs(parsed.query)
             return (
                 parsed.scheme == "https" and parsed.hostname == "yingsuo.alperp.cn"
-                and parsed.path == "/services/stock/select.ashx"
+                and parsed.path == "/api/stock/support/selection"
                 and query.get("action") == ["Stock_VenQuote"]
                 and query.get("para") == [target_mpn]
                 and query.get("pageindex", ["1"]) == [str(page_number)]
+                # The grid issues a second, totals-only call for the same page.
+                # It carries no rows and must never settle a page.
+                and "action_GetCount" not in query
             )
 
         records = []
@@ -646,10 +684,8 @@ class PlaywrightProcurementHistoryPage:
             with owner.expect_response(
                 lambda response, number=page_number: matched(response, number), timeout=remaining_ms()
             ) as pending:
-                if page_number == 1:
-                    bounded_browser_call(frame.locator('#select_btns_layout'), 'click', timeout=remaining_ms())
-                else:
-                    bounded_browser_call(frame.locator('#tabs_b_panel_2 .layui-laypage-next:visible'), 'click', timeout=remaining_ms())
+                click_read_control('#select_btns_layout' if page_number == 1
+                                   else '#tabs_b_panel_2 .layui-laypage-next:visible')
             response = pending.value
             if response.status != 200:
                 raise InsoDuplicateHistoryError(DuplicateHistoryFailure.HISTORY_LIST_UNAVAILABLE)
@@ -790,7 +826,7 @@ class PlaywrightDuplicateHistoryPage:
         if (
             parsed.scheme != "https"
             or parsed.hostname != "yingsuo.alperp.cn"
-            or not parsed.path.casefold().endswith("/innerenquiry/yewuxj/list.aspx")
+            or not is_inso_list_url(url)
             or parsed.username
             or parsed.password
         ):
@@ -1243,9 +1279,7 @@ class PlaywrightDuplicateHistoryPage:
     def _verify_list_identity(self, expected_url: str | None = None) -> None:
         current_url = str(getattr(self._page, "url", ""))
         current = urlsplit(current_url)
-        path_ok = current.path.casefold().endswith(
-            "/innerenquiry/yewuxj/list.aspx"
-        )
+        path_ok = is_inso_list_url(current_url)
         if (
             current.scheme != "https"
             or current.hostname != "yingsuo.alperp.cn"
@@ -1272,9 +1306,7 @@ class PlaywrightDuplicateHistoryPage:
             matches = [
                 frame
                 for frame in page.frames
-                if urlsplit(frame.url).path.casefold().endswith(
-                    "/innerenquiry/yewuxj/list.aspx"
-                )
+                if is_inso_list_url(frame.url)
             ]
             if len(matches) != 1 or matches[0] is not self._page:
                 raise InsoDuplicateHistoryError(
@@ -1347,9 +1379,12 @@ def _is_exact_history_request(request: object, target: str) -> bool:
             url.scheme != "https"
             or url.hostname != "yingsuo.alperp.cn"
             or str(request.method).upper() != "POST"
-            or not url.path.casefold().endswith("/innerenquiry/yewuxj.ashx")
+            or not url.path.casefold().endswith("/api/innerenquiry/yewuxj/actions")
             or query.get("action", [""])[0] != "List_Detail"
             or query.get("BillPage", [""])[0] != "YeWuXJ"
+            # The grid issues a second, totals-only call with the same body.
+            # It carries no rows and must never settle the exact query.
+            or "action_GetCount" in query
         ):
             return False
         body = str(getattr(request, "post_data", "") or "")

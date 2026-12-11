@@ -13,6 +13,8 @@ from typing import Any, Self
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from src.core.cdp_artifacts import connect_with_artifacts
+
 _LOG = logging.getLogger(__name__)
 
 
@@ -516,6 +518,12 @@ def mark_owned_page(page: Any, owner: str, *, timeout_ms=None) -> None:
         raise ValueError("TAB_OWNERSHIP_UNCONFIRMED")
 
 
+def connect_cdp(chromium: Any, endpoint: str, **options: Any) -> Any:
+    if isinstance(chromium, _SharedChromium):
+        return chromium.connect_over_cdp(endpoint, **options)
+    return connect_with_artifacts(chromium, endpoint, **options)
+
+
 class _SharedChromium:
     """Chromium-shaped facade that hands back the already-attached browser."""
 
@@ -526,7 +534,7 @@ class _SharedChromium:
         if self._admission is not None:
             self._admission.require_open()
         browser = (self._browser if self._browser is not None else
-                   self._delegate.connect_over_cdp(_url, **_kwargs))
+                   connect_with_artifacts(self._delegate, _url, **_kwargs))
         if self._admission is not None:
             bind_page_admission(browser, self._admission)
         return browser
@@ -750,7 +758,8 @@ def new_background_page(
     try:
         with context.expect_event("page", predicate=lambda page: page.url == initial_url,
                                   timeout=timeout_ms) as pending:
-            params = {"url": initial_url, "background": True}
+            # Keep both the user's selected tab and the OS foreground window.
+            params = {"url": initial_url, "background": True, "focus": False}
             # A windowless bootstrap has no existing tab/window to reuse.
             # Ask Chrome to create that first window minimized, rather than
             # creating a normal window and hiding it after a visible flash.

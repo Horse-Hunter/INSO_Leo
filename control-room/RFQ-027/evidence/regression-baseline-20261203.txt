@@ -1,0 +1,51 @@
+RFQ-027 regression baseline (2026-12-03, Windows sandbox)
+
+Command (same for both runs):
+  python -m pytest tests/research tests/sheets tests/order_mail tests/quotation tests/v1_integration -q
+
+changed-tree: 34 failed / 876 passed
+stashed-baseline: 34 failed / 876 passed
+nodeids identical: True
+
+These nodeids fail identically before and after the RFQ-027 change:
+FAILED tests/sheets/test_service_account_auth.py::test_no_private_key_material_is_committed_anywhere
+FAILED tests/order_mail/test_inspection.py::test_substring_subject_is_not_read_as_order
+FAILED tests/order_mail/test_inspection.py::test_flag_change_never_claims_unchanged_or_writes
+FAILED tests/order_mail/test_inspection.py::test_not_readonly_fails_closed_before_search
+FAILED tests/order_mail/test_inspection.py::test_large_messages_never_fetch_body
+FAILED tests/order_mail/test_inspection.py::test_untrusted_filename_mime_errors_and_body_never_escape
+FAILED tests/order_mail/test_order_contracts.py::test_parse_all_required_fields_amount_ignored[1]
+FAILED tests/order_mail/test_order_contracts.py::test_parse_all_required_fields_amount_ignored[4]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[A7-None]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[B7-]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[C7-None]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[E7-None]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[F7-0]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[F7--1]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[F7-1.5]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[F7-3]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[F7-True]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[G7-0]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[G7--1]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[G7-3]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[G7-=1+2]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[E7-=1]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[B7-soon]
+FAILED tests/order_mail/test_order_contracts.py::test_invalid_contract_stops[H1-PI No.: SHAWN20260101-01 SHAWN20260101-02]
+FAILED tests/order_mail/test_order_contracts.py::test_ambiguous_or_missing_header_stops
+FAILED tests/order_mail/test_order_contracts.py::test_selected_mail_only_and_flags_required
+FAILED tests/order_mail/test_pi_orders.py::test_pi_inline_and_label_next_cell_preserve_exact_value
+FAILED tests/order_mail/test_pi_orders.py::test_missing_multiple_unlabelled_or_formula_pi_stop[cells0]
+FAILED tests/order_mail/test_pi_orders.py::test_missing_multiple_unlabelled_or_formula_pi_stop[cells1]
+FAILED tests/order_mail/test_pi_orders.py::test_missing_multiple_unlabelled_or_formula_pi_stop[cells2]
+FAILED tests/order_mail/test_pi_orders.py::test_missing_multiple_unlabelled_or_formula_pi_stop[cells3]
+FAILED tests/order_mail/test_pi_orders.py::test_missing_multiple_unlabelled_or_formula_pi_stop[cells4]
+FAILED tests/order_mail/test_pi_orders.py::test_only_two_confirmed_samples_are_returned
+FAILED tests/order_mail/test_pi_orders.py::test_flags_change_or_multiple_excel_stops_before_inso
+
+Additional single failure (environment):
+  tests/core/test_vault_backend_encoding.py::test_vault_powershell_runs_without_visible_console
+  Reason: the WorkBuddy sandbox sitecustomize blocks the PowerShell child process (SystemExit).
+
+Control: tests/order_mail/test_inspection.py passes when run alone; the cluster only
+appears when several directories share one pytest process.

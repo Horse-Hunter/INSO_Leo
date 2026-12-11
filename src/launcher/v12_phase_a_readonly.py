@@ -30,6 +30,7 @@ from src.inso.duplicate_history import (
     InsoDuplicateHistoryError,
     PlaywrightDuplicateHistoryPage,
 )
+from src.inso.session import is_inso_list_url, is_inso_login_url
 from src.launcher.browser_bootstrap import (
     BrowserBootstrapError,
     BrowserHandle,
@@ -363,9 +364,7 @@ def _query_shell(page: object, report: dict[str, Any]) -> object | None:
         for frame in page.frames
         if urlsplit(frame.url).scheme == "https"
         and urlsplit(frame.url).hostname == "yingsuo.alperp.cn"
-        and urlsplit(frame.url)
-        .path.casefold()
-        .endswith("/innerenquiry/yewuxj/list.aspx")
+        and is_inso_list_url(frame.url)
     ]
     report["browser"]["shell_frame_count"] = len(frames)
     if len(frames) != 1:
@@ -388,7 +387,7 @@ def _top_level_login_redirect(page: object) -> bool:
     """An embedded login iframe alone does not mean the authenticated shell expired."""
 
     try:
-        return urlsplit(page.main_frame.url).path.casefold().endswith("/login.aspx")
+        return is_inso_login_url(page.main_frame.url)
     except Exception:  # noqa: BLE001 - uncertain identity is not treated as login
         return False
 

@@ -178,7 +178,7 @@ class CdpChromium:
     def __init__(self, page: CdpPage) -> None:
         self.page = page
 
-    def connect_over_cdp(self, url: str, *, timeout: int) -> CdpBrowser:
+    def connect_over_cdp(self, url: str, *, timeout: int, artifacts_dir) -> CdpBrowser:
         assert url == "http://127.0.0.1:9222"
         assert timeout > 0
         return CdpBrowser(self.page)

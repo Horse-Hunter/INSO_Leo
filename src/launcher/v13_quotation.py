@@ -1,19 +1,25 @@
 """RFQ-004 operation adapter; no GUI, scheduler, mail or release integration."""
+import logging
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 
+from src.inso.quotation_read import INSO_LOGIN_VIOLATION_CODES
 from src.inso.session import SecurityViolation
-from src.research.cdp_pages import PageTargetOwnershipError, mark_owned_page, page_owner
+from src.research.cdp_pages import (
+    PageTargetCleanupError,
+    PageTargetOwnershipError,
+    mark_owned_page,
+    page_owner,
+)
 from src.workflow.v12_faults import FaultScope, V12Fault
 
 from .inso_session import (
     InsoAuthenticationError,
-    InsoSessionGuard,
-    InsoSessionOutcome,
     attach_inso_research_session,
     authenticated_inso_shell_available,
 )
 
+_log = logging.getLogger(__name__)
 _POLL_OPERATIONS = ContextVar("poll_quotation_operations", default=None)
 
 
@@ -57,7 +63,7 @@ def settle_quotation_operations():
 
 
 def quotation_operations(*, browser_handle, login):
-    """One quotation tab across both worksheets, outside polls retain old behavior."""
+    """Share one quotation controller across the polling scope."""
     pool = _POLL_OPERATIONS.get()
     available = [operation for operation in pool or [] if not operation._protected]
     if available:
@@ -85,25 +91,36 @@ class V13QuotationOperations:
         self._handle, self._login, self._attach = browser_handle, login, attach
         self._session = None
         self._protected = False
+        # Why the tab was preserved decides what the next stage reports: a real
+        # login verdict and an unverifiable tab are different problems and must
+        # not share the "go and verify the login" wording.
+        self._protected_reason = "INSO_AUTHENTICATION_REQUIRED"
         self._retain = False
         self._released = False
 
     def open(self, inquiry_id):
         if self._protected:
-            raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_AUTHENTICATION_REQUIRED")
+            raise V12Fault(FaultScope.GLOBAL_STOP, self._protected_reason)
         if self._session is not None:
             if not self._retain or not self._released:
                 raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_OPERATION_NOT_CLOSED")
             try:
-                # Re-establish the known list through the existing login/menu guard.
-                # An invalid old lease is preserved, never navigated blindly.
                 page = self._session.operation_access().operation_page().page
             except SecurityViolation:
-                # The previous phase lost its menu/identity. Leave that page
-                # untouched and let the new phase take the ordinary fresh path.
+                # Do not close or navigate a page whose identity is uncertain.
                 self._session = None
             else:
-                return self._reopen(page, inquiry_id)
+                if page_owner(page) != "quotation-operation":
+                    self.preserve("INSO_OPERATION_NOT_CLOSED")
+                    raise PageTargetOwnershipError((ValueError("QUOTATION_OWNER_UNCONFIRMED"),))
+                # Navigating a used ERP tab back to login can trigger its
+                # iframe's beforeunload prompt. Return the finished read tab
+                # and let the normal fresh path prove authentication again.
+                try:
+                    self.reset()
+                except (SecurityViolation, V12Fault):
+                    self.preserve("INSO_OPERATION_NOT_CLOSED")
+                    raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_OPERATION_NOT_CLOSED") from None
         try:
             self._session = self._attach(
                 "http://127.0.0.1:9222", self._handle,
@@ -117,40 +134,45 @@ class V13QuotationOperations:
             if self._retain:
                 mark_owned_page(self._session.operation_access().operation_page().page, "quotation-operation")
             return self._session.operation_access()
-        except InsoAuthenticationError:
-            # Existing RFQ-002 attachment preserves manual-verification pages.
-            self.preserve()
-            raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_AUTHENTICATION_REQUIRED") from None
-        except V12Fault:
+        except InsoAuthenticationError as exc:
+            failure = exc
+        except (PageTargetCleanupError, V12Fault):
             raise
         except Exception:  # noqa: BLE001 - shared acquisition failure, never no quotation
             raise V12Fault(FaultScope.GLOBAL_STOP, "CDP_SESSION_UNAVAILABLE") from None
+        self._session_failure(failure, preserve=True)
 
-    def _reopen(self, page, inquiry_id):
-        try:
-            guard = InsoSessionGuard(login=self._login, context=lambda: page.context,
-                                     page=lambda: page)
-            status = guard.ensure_authenticated()
-            if status.outcome is InsoSessionOutcome.DEAD:
-                raise InsoAuthenticationError(status.reason_code)
-            self._session = self._attach(
-                "http://127.0.0.1:9222", self._handle,
-                cycle_id=inquiry_id, cycle_is_drained=lambda _: False,
-                operation_page=page, owns_operation_page=True,
-                preserve_operation_page_on_failure=True,
-            )
-            self._released = False
-            return self._session.operation_access()
-        except (SecurityViolation, InsoAuthenticationError):
+    def _session_failure(self, exc, *, preserve):
+        """Distinguish confirmed login and ownership stops from an unverified login."""
+        code = exc.reason_code
+        if code in {"", "AUTHENTICATION_REQUIRED"}:
+            _log.warning("Unverified INSO quote login state", extra={
+                "runtime_reason": "INSO_LOGIN_UNVERIFIED",
+                "runtime_cause": type(exc).__name__,
+                "runtime_stage": "quotation-entry",
+            })
+            self._session = None
+            raise InsoAuthenticationError("INSO_LOGIN_UNVERIFIED") from None
+        if code == "SESSION_IDENTITY_UNVERIFIED":
+            if preserve:
+                self.preserve("INSO_OPERATION_NOT_CLOSED")
+            raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_OPERATION_NOT_CLOSED") from None
+        if code not in INSO_LOGIN_VIOLATION_CODES:
+            self._session = None
+            raise exc
+        _log.warning("Confirmed INSO quote login blocker", extra={
+            "runtime_reason": "INSO_AUTHENTICATION_REQUIRED",
+            "runtime_cause": type(exc).__name__,
+            "runtime_trigger": code,
+            "runtime_stage": "quotation-entry",
+        })
+        if preserve:
             self.preserve()
-            raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_AUTHENTICATION_REQUIRED") from None
-        except V12Fault:
-            raise
-        except Exception:  # noqa: BLE001 - shared acquisition failure, never no quotation
-            raise V12Fault(FaultScope.GLOBAL_STOP, "CDP_SESSION_UNAVAILABLE") from None
+        raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_AUTHENTICATION_REQUIRED") from None
 
-    def preserve(self):
+    def preserve(self, reason: str = "INSO_AUTHENTICATION_REQUIRED"):
         self._protected = True
+        self._protected_reason = reason
 
     def reset(self):
         # Failed reads still close BEFORE the existing 120-second retry wait.
@@ -168,8 +190,10 @@ class V13QuotationOperations:
             try:
                 page = session.operation_access().operation_page().page
             except SecurityViolation:
-                self.preserve()
-                raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_AUTHENTICATION_REQUIRED") from None
+                # An unverifiable tab is preserved, never closed, and the reason
+                # is its identity -- not a login challenge it cannot prove.
+                self.preserve("INSO_OPERATION_NOT_CLOSED")
+                raise V12Fault(FaultScope.GLOBAL_STOP, "INSO_OPERATION_NOT_CLOSED") from None
             if self._retain:
                 self._released = True
                 return

@@ -9,7 +9,8 @@ RUNTIME_SAFETY_REASONS = frozenset({
     "GOOGLE_TAB_IDENTITY_UNCONFIRMED", "GOOGLE_OPERATION_NOT_CLOSED",
     "GOOGLE_WRITE_SETTLEMENT_UNCONFIRMED", "GOOGLE_AUTHENTICATION_REQUIRED",
     "CDP_PAGE_CREATION_UNCONFIRMED", "CDP_PAGE_CLEANUP_UNCONFIRMED",
-    "CDP_PAGE_OWNERSHIP_UNCONFIRMED", "PROGRAM_INTERNAL_STOP", "PROGRAM_OPERATION_STALLED",
+    "CDP_PAGE_OWNERSHIP_UNCONFIRMED", "CDP_PAGE_PROTECTED", "CDP_PAGE_REATTACH_UNCONFIRMED",
+    "PROGRAM_INTERNAL_STOP", "PROGRAM_OPERATION_STALLED",
 })
 
 
@@ -75,6 +76,18 @@ def review_reason(command, now):
                     or not isinstance(proof.get("run_id"), str) or not proof["run_id"]
                     or command.inquiry_id is not None):
                 return "RUNTIME_STOP_UNVERIFIED"
+            return None
+        if category == "resource_stop":
+            # A program-level resource outage carries no order and therefore no
+            # inquiry day: it is not a business event that can age out. What it
+            # must carry is the outage's own start, which the dispatcher measures
+            # against the wall clock (backend._review_current_mail).
+            if (proof.get("module") not in {"Browser/CDP", "INSO"}
+                    or proof.get("reason_code") != "PROGRAM_OPERATION_BLOCKED"
+                    or command.inquiry_id is not None
+                    or not proof.get("retries_exhausted")
+                    or not isinstance(proof.get("blocked_since"), str)):
+                return "RESOURCE_EVENT_UNVERIFIED"
             return None
         if not proof.get("manual") and not quote_timeout and age_reason(proof.get("inquiry_day"), now, module=proof.get("business_module", "quotation")):
             return "ORDER_AGE_EXCLUDED"
