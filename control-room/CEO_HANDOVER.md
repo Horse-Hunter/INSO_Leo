@@ -1,3 +1,25 @@
+# V1.7 正式版本交接 · 2026-12-11
+
+Owner 于 12 月 10 日明确授权，12 月 11 日批准从干净发布工作树继续执行。CEO 已核验固定候选。交付证据通过 [集成 PR #15](https://github.com/Horse-Hunter/INSO_Leo/pull/15) 合入 `develop`。
+
+| 核验项 | 证据 |
+| --- | --- |
+| 固定候选源码 | `f7a83c8fbe5d07c397df5f294aa18adb2122005f` |
+| 交付证据 | `cf2a601c5e6172038847b6554743d40409c2f041`，与候选的 `src`、`tests`、`packaging`、`scripts` 四棵树一致 |
+| 当前装机 EXE | V1.7，SHA-256 `c4a8edff986fce3fcf8ef1cfdb9751eb0f3288926fbf7b7750fcbe3bb89e763d`，2,876 个活动文件及 135 个打包模块核验通过 |
+| 正式发布 | `main` 对应 `release/v1.7-official-20261211` |
+| 上一正式版 | `release/previous` 指向 V1.6 源码 `d954e0a59ca0b31956ad306dca9dab9603acc3f2` |
+| 旧指针保留 | `release/v1.6-main-superseded-20261211` 保留旧 `main`。 `release/previous-superseded-20261211` 保留原 `release/previous`，目标为 `d244241eafe564c79812f860b2491c903a4cee1e` |
+| 晋升前生产检查 | 现行 INSO 响应，Chrome 9222 可达，SQLite 快速检查通过，30 项写入均已结算，三项报价保护仍在，采购派发台账计数 35 |
+
+历史工作树由独立发布工作树隔离。 `rfq028` 目录属 `LEO229\CodexSandboxOffline`，分支 `codex/rfq-028-chrome-focus`，HEAD `bd24e18689b95c8a4c253706bbf3063c92da8cbc`，23 项工作目录改动和 3 项未跟踪条目。 `v1-4-order-mail-inspection` 属 `LEO229\Leo`，分支 `codex/v1-4-order-mail-inspection`，HEAD `cda948bbd15d8d99c46aa4c0a6f29dd400b0b7c9`，77 项工作目录改动和 68 项未跟踪条目。发布只取已审核固定证据和本次管理文档。
+
+[装机与回退证据](RFQ-029/CEO_SYNC_20261210_QUOTATION_RECOVERY.md)记录生产回退快照。正式旧版本源码及兼容性证据见 [V1.6 审核](RFQ-024/REVIEW.md)。生产回退需另核对静止态、现有台账和 Chromium 会话，不得回填旧数据库掩盖未知写入。
+
+**持续观察**包括 Chrome 用户活动期间的自然采购焦点及 ERP / Sheets / SQLite 闭环、Google 登录挑战、报价误停的历史触发和登录任务的冷启动。此次仅晋升 Git 指针及版本文档。
+
+---
+
 # INSO LEO · RFQ-028 生产交接（2026-12-05）— 已结束，转入自然观察
 
 **当前权威结论：`PASS_WITH_OBSERVATION / INSTALLED_TRIAL_RETAIN`。** CEO 接受已观察到的报价离页确认抢焦点根因、最终修复和真实自然轮。全部受审修复经 [PR #14](https://github.com/Horse-Hunter/INSO_Leo/pull/14) 集成至 `develop`，生产继续使用当前装机版。

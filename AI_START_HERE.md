@@ -2,7 +2,7 @@
 
 **An interrupted CEO or Executor is replaceable without the prior conversation.** Only live systems and canonical repo records are authoritative; this file is the small routing map.
 
-**Version routing:** read [three-branch policy](docs/BRANCH_POLICY.md). `develop` is the integration line; `main` only after **explicit Owner sign-off following real trial**; `release/previous` holds rollback source. **Since 2026-11-21 `main` carries the Owner-accepted V1.6 (`d954e0a5`)**, so the historic V1.1 bootstrap trap is closed. Do not auto-promote after deployment.
+**Version routing:** read [three-branch policy](docs/BRANCH_POLICY.md). `develop` is the integration line; `main` only after **explicit Owner sign-off following real trial**; `release/previous` holds rollback source. **The 2026-12-11 Owner-authorized release is V1.7 on `main`, with approved source `f7a83c8f`.** `release/previous` identifies V1.6 (`d954e0a5`). See the [release handover](control-room/CEO_HANDOVER.md). Do not auto-promote after deployment.
 
 ## Branch selection (mandatory)
 

@@ -1,3 +1,11 @@
+# V1.7 正式晋升 · 2026-12-11
+
+Owner 授权 V1.7 晋升，CEO 复核隔离执行方案。已审核候选证据通过 PR #15 合入 `develop`。`main` 的正式版本由标签 `release/v1.7-official-20261211` 追溯，上一正式版 V1.6（`d954e0a5`）对应 `release/previous`。候选四棵源码与验证树及历史工作树隔离证据见 [CEO 交接](CEO_HANDOVER.md)。
+
+RFQ-028 保持结案。RFQ-029 采购前台事件的直接触发、Chrome 使用中的自然采购焦点、22:15 报价停机的底层触发、Google 登录挑战原因和登录启动任务的冷启动表现仍按既有记录观察。
+
+---
+
 # RFQ-028 · Chrome 前台与焦点（2026-12-05）— 已结束，转入自然观察
 
 **CEO 最终审核 `PASS_WITH_OBSERVATION`。** 生产保留 V1.7 EXE `27bcbd110eecbb0c67e6fb0bee16e55f325dbba7ea152847507c88838e546dd9`，11:22:10 CST 启动。已核验装机 2,876 个文件和 EXE 内 135 个源码模块与 `e0147b00:src` 对应，源码通过 [PR #14](https://github.com/Horse-Hunter/INSO_Leo/pull/14) 集成至 `develop`。本次收尾不触发生产重新部署。
