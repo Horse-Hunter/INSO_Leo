@@ -17,7 +17,7 @@ Read [AI_START_HERE.md](AI_START_HERE.md). **Current rules here outrank historic
 
 ## Branch promotion is Owner-only
 
-**Bootstrap trap (resolved 2026-11-21, do not reintroduce):** repository default `main` used to carry historic V1.1. It now carries the Owner-accepted V1.6 (`d954e0a5`). Every replacement CEO/Executor must still explicitly open current `develop` entry docs before treating any branch as the project baseline. Do not auto-promote.
+**Bootstrap trap (resolved 2026-11-21, do not reintroduce):** repository default `main` used to carry historic V1.1. The 2026-12-11 Owner-authorized release is V1.7, built from `f7a83c8f`. The previous formal version is V1.6 (`d954e0a5`). Every replacement CEO/Executor must still explicitly open current `develop` entry docs before treating any branch as the project baseline. Do not auto-promote.
 
 Three long-lived lines: `develop` (R&D + installed trial), `main` (only Owner-accepted current), `release/previous` (prior Owner-accepted current). **Packaging, installation, live operation, successful tests or elapsed time never promote a version.** Only explicit Owner approval may advance `main`; see [BRANCH_POLICY](docs/BRANCH_POLICY.md). `main` is a production baseline, not a management entry point. Preserve existing DeepSeek worktree/branch.
 
