@@ -220,10 +220,22 @@ class MailResearchStore:
             row = db.execute("SELECT * FROM workflow_mail_research WHERE task_id=?", (key,)).fetchone()
         return dict(row) if row else None
 
-    def claim(self, now):
+    def claim(self, now, *, important_since=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM workflow_mail_research WHERE state='PENDING' AND (origin!='imap' OR CASE WHEN json_valid(payload) THEN json_extract(payload,'$.trigger_policy') END='subject-only-v1') AND (next_at IS NULL OR next_at<=?) ORDER BY created_at,task_id LIMIT 1", (now.isoformat(),)).fetchone()
+            if important_since is None:
+                row = db.execute("SELECT * FROM workflow_mail_research WHERE state='PENDING' AND (origin!='imap' OR CASE WHEN json_valid(payload) THEN json_extract(payload,'$.trigger_policy') END='subject-only-v1') AND (next_at IS NULL OR next_at<=?) ORDER BY created_at,task_id LIMIT 1", (now.isoformat(),)).fetchone()
+            else:
+                # The closed-row loan belongs only to an unsent original important notice.
+                row = db.execute("""
+                    SELECT m.* FROM workflow_mail_research m
+                    JOIN workflow_v12_notification_commands c ON c.command_id=m.task_id
+                    WHERE m.state='PENDING' AND m.origin='business' AND (m.next_at IS NULL OR m.next_at<=?)
+                      AND c.kind='IMPORTANT_ORDER' AND c.created_at>? AND c.created_at<=?
+                      AND EXISTS (SELECT 1 FROM workflow_v12_notification_recipients r
+                                  WHERE r.command_id=m.task_id AND r.outcome='PENDING')
+                    ORDER BY c.created_at,m.task_id LIMIT 1
+                """, (now.isoformat(), important_since.isoformat(), now.isoformat())).fetchone()
             if row is None:
                 return None
             db.execute("UPDATE workflow_mail_research SET state='RUNNING' WHERE task_id=?", (row["task_id"],))

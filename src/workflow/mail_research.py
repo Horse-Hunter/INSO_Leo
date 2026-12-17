@@ -92,7 +92,9 @@ class InquiryCatalog:
 class MailResearchService:
     def __init__(self, *, store, inbox_factory, source_reader, fx_provider, catalog,
                  outbox, worker, clock=lambda: datetime.now(UTC), timer=monotonic,
-                 admit=lambda: True, refresh_catalog=None, recover_business=None, review_business_job=None):
+                 admit=lambda: True, refresh_catalog=None, recover_business=None, review_business_job=None,
+                 admit_important=lambda: False, important_window=None):
+        self.admit_important, self.important_window = admit_important, important_window
         self.store, self.inbox_factory, self.source_reader = store, inbox_factory, source_reader
         self.fx_provider, self.catalog, self.outbox, self.worker = fx_provider, catalog, outbox, worker
         self.clock, self.timer, self.admit = clock, timer, admit
@@ -226,10 +228,14 @@ class MailResearchService:
         return order, reason
 
     def run_one(self):
-        if self.stop_event.is_set() or self._resource_blocked or not self.admit():
+        if self.stop_event.is_set() or self._resource_blocked:
+            return False
+        borrowed = not self.admit()
+        if borrowed and (not self.important_window or not self.review_business_job or not self.admit_important()):
             return False
         now = self.clock()
-        job = self.store.claim(now)
+        job = (self.store.claim(now, important_since=now-self.important_window)
+               if borrowed else self.store.claim(now))
         if job is None:
             return False
         key = job["task_id"]
@@ -274,7 +280,7 @@ class MailResearchService:
                     return False
                 if source.value in progress:
                     continue
-                if self.stop_event.is_set() or not self.admit():
+                if self.stop_event.is_set() or not (self.admit_important() if borrowed else self.admit()):
                     self.store.finish(key, state="PENDING")
                     return False
                 try:

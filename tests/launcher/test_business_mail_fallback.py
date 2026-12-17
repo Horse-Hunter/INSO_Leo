@@ -1237,3 +1237,85 @@ def test_background_recovery_does_not_research_or_queue_after_sent_notice(monkey
     monkeypatch.setattr(composition, "recover_missing_business_reports", unexpected)
     monkeypatch.setattr(composition, "queue_ready_business_supplements", unexpected)
     assert composition.recover_business_reports_and_supplements(object(), NOW) is None
+
+
+def test_important_mail_during_long_inquiry_uses_only_closed_row_wait(tmp_path, monkeypatch):
+    import json
+
+    from src.launcher.mail_research_composition import review_business_job
+
+    with notice(tmp_path, "important", monkeypatch, "ineligible") as n:
+        backend = n.backend
+        budget = backend._background_research_budget
+        backend._poll_idle.clear()
+        n.service.admit = backend._poll_idle.is_set
+        n.service.important_window = timedelta(seconds=120)
+        n.service.admit_important = lambda: budget.row_window
+        n.service.review_business_job = lambda job, payload, now: review_business_job(backend, job, payload, now)
+        read = n.service.source_reader
+
+        def guarded(*args):
+            with budget.background() as check:
+                check()
+                result = read(*args)
+                check()
+                return result
+
+        n.service.source_reader = guarded
+        start = n.clock[0]
+        with budget.foreground():
+            assert n.worker().run_due(now=start) == 0
+            assert not n.service.run_one()
+            n.clock[0] = start + timedelta(seconds=40)
+            with budget.closed_row():
+                with budget.foreground():
+                    assert not n.service.run_one()
+                assert n.service.run_one()
+                assert len(n.reads) == 6
+                n.clock[0] = start + timedelta(seconds=75)
+                assert n.worker().run_due(now=n.clock[0]) == 2
+            assert not budget.row_window
+            assert not backend._poll_idle.is_set()
+        for message in n.smtp.messages:
+            for fmt in ("plain", "html"):
+                body = message.get_body(preferencelist=(fmt,)).get_content()
+                assert "暂不可用" not in body and "Findchips" in body
+        with n.service.store.connect() as db:
+            kinds = [json.loads(r[0])["notification_content"]["kind"] for r in db.execute(
+                "SELECT payload_json FROM workflow_v12_events WHERE event_type='NOTIFICATION_DELIVERY_SUCCEEDED'")]
+        assert kinds == ["detailed", "detailed"]
+        assert n.worker().run_due(now=start+timedelta(seconds=124)) == 0
+
+
+@pytest.mark.parametrize("kind,elapsed", [("important", 120), ("followup", 40)])
+def test_closed_row_does_not_borrow_for_other_or_expired_notices(tmp_path, monkeypatch, kind, elapsed):
+    from src.launcher.mail_research_composition import review_business_job
+
+    with notice(tmp_path, kind, monkeypatch, "ineligible") as n:
+        assert n.worker().run_due(now=n.clock[0]) == 0
+        n.service.important_window = timedelta(seconds=120)
+        n.service.admit_important = lambda: True
+        n.service.review_business_job = lambda job, payload, now: review_business_job(n.backend, job, payload, now)
+        n.clock[0] += timedelta(seconds=elapsed)
+        assert not n.service.run_one() and not n.reads
+        if elapsed == 120:
+            assert n.worker().run_due(now=n.clock[0]) == 2
+            assert all("暂不可用" in m.get_body(preferencelist=("plain",)).get_content() for m in n.smtp.messages)
+
+
+def test_row_loan_is_revoked_before_resuming_foreground():
+    from src.launcher.research_budget import ResearchBudget, ResearchDeferred
+
+    budget = ResearchBudget()
+    with budget.foreground():
+        with budget.closed_row():
+            with budget.background() as checkpoint:
+                checkpoint()
+                with budget.foreground():
+                    assert not budget.row_window
+                with pytest.raises(ResearchDeferred):
+                    checkpoint()
+        assert not budget.row_window
+        with pytest.raises(ResearchDeferred), budget.background():
+            pass
+    assert budget.waiters == 0

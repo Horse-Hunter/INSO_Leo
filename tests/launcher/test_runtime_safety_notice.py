@@ -41,6 +41,7 @@ def test_actual_safety_stop_without_any_current_order_notifies_owner_once(tmp_pa
     text = smtp.message.get_body(preferencelist=("plain",)).get_content()
     assert "安全暂停" in text and "不能据此判断Google整体不可用" in text
     assert "尚不能确认" in text
+    assert "Google 表格标签页身份无法确认" in smtp.message["Subject"]
     backend._runtime_error(V12Fault(FaultScope.GLOBAL_STOP, "GOOGLE_TAB_IDENTITY_UNCONFIRMED"))
     assert worker.run_due(now=NOW) == 0 and smtp.send_attempts == 1
 
@@ -326,3 +327,20 @@ def test_the_stop_mail_names_the_real_reason_when_the_wrapper_had_none(tmp_path,
     assert worker.run_due(now=NOW) == 1
     text = smtp.message.get_body(preferencelist=("plain",)).get_content()
     assert "AUTHENTICATED_SHELL_UNAVAILABLE" in text
+
+
+def test_google_identity_guard_logs_origin_without_target_data(tmp_path, monkeypatch, caplog):
+    from src.launcher import google_quote_update as google
+
+    backend, worker, smtp = harness(tmp_path, monkeypatch)
+    monkeypatch.setattr(google, "_google_target_id", lambda _: "private-new")
+    retained = {"key": ("private-old", False, False, False)}
+    with pytest.raises(V12Fault) as caught:
+        google._retain_google_entry("key", {"page": object()}, retained)
+    assert retained["key"] == ("private-old", True, False, False)
+    backend._runtime_error(caught.value)
+    record = next(r for r in caplog.records if getattr(r, "runtime_reason", "") == caught.value.reason)
+    assert record.runtime_stage.startswith("google-quote-update-")
+    assert "private-" not in caplog.text
+    assert worker.run_due(now=NOW) == 1
+    assert "private-" not in smtp.message.as_string()

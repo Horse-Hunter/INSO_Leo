@@ -741,6 +741,24 @@ def _website_failure(exc):
 from .research_budget import ResearchBudget, foreground_resources
 
 
+def _google_identity_stage(exc):
+    """Locate the guard in the matching build without logging paths or page data."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, V12Fault) and exc.reason == "GOOGLE_TAB_IDENTITY_UNCONFIRMED":
+            frame = exc.__traceback__
+            while frame and frame.tb_next:
+                frame = frame.tb_next
+            if frame:
+                module = frame.tb_frame.f_globals.get("__name__")
+                for name in ("google_quote_update", "google_web", "backend"):
+                    if module == "src.launcher." + name:
+                        return f"{name.replace('_', '-')}-{frame.tb_lineno}"
+        exc = exc.__cause__ or exc.__context__
+    return ""
+
+
 class ProductionBackend(GuiBackend):
     """Own one GUI run session and stop it only at safe Workflow boundaries."""
 
@@ -3998,6 +4016,8 @@ class ProductionBackend(GuiBackend):
             root_cause = root_cause.__cause__
         log.warning("Runtime fault", extra={
             "runtime_reason": safe_reason, "runtime_cause": type(root_cause).__name__,
+            "runtime_stage": _google_identity_stage(exc) if safe_reason == "GOOGLE_TAB_IDENTITY_UNCONFIRMED" else "",
+            "runtime_chain": _failure_chain(exc) if safe_reason == "GOOGLE_TAB_IDENTITY_UNCONFIRMED" else "",
         })
         diagnostic = self._record_fault_diagnostic(reason, site=site,
             stage=self._current_module_stage(),
@@ -4269,15 +4289,16 @@ class ProductionBackend(GuiBackend):
                 runtime.yield_module_resource("inquiry")
                 deadline = monotonic() + seconds
                 try:
-                    while not self._stop.is_set() and monotonic() < deadline:
-                        other = runtime.claim_due_module(exclude=("inquiry",))
-                        if other is not None:
-                            self._run_independent_job(other)
-                            if self._manual_reader is not None:
-                                self._manual_reader.clear_discovery_snapshot()
-                        else:
-                            self._stop.wait(min(0.25, max(0, deadline-monotonic())))
-                    return self._stop.is_set()
+                    with self._background_research_budget.closed_row():
+                        while not self._stop.is_set() and monotonic() < deadline:
+                            other = runtime.claim_due_module(exclude=("inquiry",))
+                            if other is not None:
+                                self._run_independent_job(other)
+                                if self._manual_reader is not None:
+                                    self._manual_reader.clear_discovery_snapshot()
+                            else:
+                                self._stop.wait(min(0.25, max(0, deadline-monotonic())))
+                        return self._stop.is_set()
                 finally:
                     if not runtime.module_resource_failed:
                         runtime.resume_module_resource("inquiry")

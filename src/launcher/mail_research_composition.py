@@ -134,6 +134,10 @@ def build_mail_research(backend):
         refresh_catalog=refresh_catalog,
         review_business_job=lambda job, payload, now: review_business_job(backend, job, payload, now),
         recover_business=lambda now: recover_business_reports_and_supplements(backend, now),
+        important_window=BUSINESS_REPORT_WAIT,
+        admit_important=lambda: (budget.row_window and not backend._stop.is_set()
+                                 and not backend._manual_busy and backend._manual_request is None
+                                 and not backend.login_all_running() and not backend.order_mail_running()),
         admit=lambda: (backend._poll_idle.is_set() and not backend._manual_busy
                        and backend._manual_request is None and not backend.login_all_running() and not backend.order_mail_running()))
     return service

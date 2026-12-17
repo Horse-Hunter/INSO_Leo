@@ -13,6 +13,31 @@ class ResearchBudget:
         self.gate, self.condition = threading.Lock(), threading.Lock()
         self.foreground_gate = threading.RLock()
         self.waiters, self.generation = 0, 0
+        self._row_window = False
+
+    @property
+    def row_window(self):
+        with self.condition:
+            return self._row_window and not self.waiters
+
+    @contextmanager
+    def closed_row(self):
+        """Lend only the outer inquiry slot. Keep the foreground lock and
+        invalidate any unfinished background read before resuming the row loop.
+        """
+        with self.condition:
+            lend = self.waiters == 1 and not self._row_window
+            if lend:
+                self.waiters -= 1
+                self._row_window = True
+        try:
+            yield
+        finally:
+            if lend:
+                with self.condition:
+                    self._row_window = False
+                    self.waiters += 1
+                    self.generation += 1
 
     @contextmanager
     def foreground(self):
