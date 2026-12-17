@@ -1,6 +1,6 @@
-# RFQ-030 · V1.7 崩溃邮件与详细市场询价故障（2026-12-17）— 待取证修复
+# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— 待独立审核
 
-**当前活跃任务：`INVESTIGATE_AND_FIX / ROOT_CAUSE_NOT_YET_VERIFIED / REVIEW_REQUIRED`。** Owner 报告 12-17 早间崩溃邮件、12-16 重要询价邮件内详细市场询价不可用。Executor 请按 [RFQ-030 Task Spec](RFQ-030/TASK_SPEC.md) 在新隔离工作树接管、取证并最小范围修复两项，分别验证。源码初查仅确认已存在详细报告和 120s 兜底，补充邮件现为关闭；不预设根因、不重发历史邮件或采购。生产现场尚未重新核验；生产 Stop/安装/启动须满足 CEO 独立审核、现场门禁及另行明确 Owner 授权；不晋升正式分支。RFQ-028 结案、RFQ-029 历史观察及所有 UNKNOWN/保护保留。
+**REVIEW_REQUIRED / NOT_READY_FOR_INSTALL**。12-17 09:32 报价轮因 Google 标签页身份无法确认安全暂停，原进程仍在，具体触发点 UNKNOWN。候选修正分类并增加故障定位。12-16 重要询价因整轮阻塞调研而降级，已利用订单间安全等待离线验证原通知详细版。全量回归有基线失败。未重发、未切换生产。保留所有历史保护。请 CEO [Review RFQ-030](RFQ-030/FINAL_REPORT.md)，参阅[执行日志](RFQ-030/EXECUTION_LOG.md)与[任务书](RFQ-030/TASK_SPEC.md)。生产操作仍须另行授权和现场核验。
 
 ---
 
