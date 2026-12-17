@@ -1,0 +1,123 @@
+{
+  "status": "REVIEW_REQUIRED / PRODUCTION_RECOVERY_BLOCKED",
+  "source": "c6b12012af1086dd029b56e08237df77609a6f98",
+  "tree": "dbe0652012a4d72869212a06577632bd8e6d479c",
+  "local": "3e46fbcc5d3fc54dfc4c209a21de32f017ca8ea6",
+  "trees": {
+    "src": "3fc2aa6f0fa8a5f8ba9730f9964661290eb52d1a",
+    "tests": "5d0d62cb253c55af6128c37f78fad617ad8776fb",
+    "scripts": "b8215979c480c056b681c83d16f904d6c4ad74ee",
+    "packaging": "5785d214c9d98317081d2de9921e2241d9bb35b2"
+  },
+  "commands": [
+    "python -m pytest tests/launcher/test_rfq030_r2.py tests/launcher/test_purchase_completion.py tests/launcher/test_mail_research_composition.py tests/launcher/test_business_mail_fallback.py tests/launcher/test_backend.py::test_row_completion_holds_only_unconfirmed_order_and_preserves_review_page tests/research/test_cdp_pages.py -q -s --tb=short --basetemp=.tmp/pytest/r3target --junitxml=.tmp/r3target.xml",
+    "python -m pytest tests -q -rsfE --tb=short --basetemp=.tmp/pytest/r3full --junitxml=.tmp/r3full.xml",
+    "python -m ruff check src/launcher/backend.py src/launcher/mail_research_composition.py src/launcher/purchase_completion.py tests/launcher/test_rfq030_r2.py",
+    "./scripts/build_windows_release.ps1 -BuildOnly -Version 1.7 -PythonExecutable <locked release python>",
+    "./scripts/verify_release_candidate.ps1 -CandidateDir ../rfq030-r3-build/build/windows-release-stage-1.7/dist/INSO_V1.7 -Manifest control-room/RFQ-030/R3_FILES.sha256"
+  ],
+  "regression": {
+    "tests": 4492,
+    "failures": 2,
+    "errors": 0,
+    "skipped": 12,
+    "time": 376.62,
+    "passed": 4478
+  },
+  "affected": {
+    "tests": 238,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "time": 42.033,
+    "passed": 238
+  },
+  "skips": {
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_username_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_company_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_password_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_url_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_provider_get_login_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_repr_still_redacts_password_and_username": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_default_backend_can_be_built_with_overrides": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_smoke_missing_site_fails_closed": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_smoke_corrupt_vault_fails_closed": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_smoke_missing_powershell_fails_closed": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/sheets/test_google_api_service.py::test_key_file_is_read_from_a_dpapi_protected_copy": "CurrentUser DPAPI unavailable on this host",
+    "tests/workflow/test_v12_evidence_and_safety.py::test_existing_path_rejects_symlink_escape_when_supported": "symlink creation not available in this test environment"
+  },
+  "failed_or_error": [
+    "tests/sheets/test_service_account_auth.py::test_dpapi_protection_hides_the_private_key_without_losing_it",
+    "tests/sheets/test_service_account_auth.py::test_no_private_key_material_is_committed_anywhere"
+  ],
+  "baseline": "Exact failed and skipped node sets match b3844779 R2_RESULTS.json. Offline exceptions only.",
+  "legacy_rollback": {
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[False-formal_v13]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[False-formal_v12]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[True-formal_v13]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[True-formal_v12]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_real_sidecar_write_failure_preserves_saved_purchase_and_fails_closed": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_sidecar_migration_is_additive_backup_verified_and_idempotent": "pass"
+  },
+  "red_before": [
+    "write_pending",
+    "excluded",
+    "swallowed",
+    "translated"
+  ],
+  "r3_cases": {
+    "tests/launcher/test_rfq030_r2.py::test_guard_to_disk[direct]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_guard_to_disk[wrapped]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_guard_to_disk[cleanup]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[mixed]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[deadline]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[SENT]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[UNKNOWN]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[SUPPRESSED]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[SENDING]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[RETRYABLE_FAILURE]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[manual]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[stop]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[quotation]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[tp]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[cleanup]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[protected]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[outage]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[window]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[write_pending]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[excluded]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[swallowed]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[translated]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[cancel_cleanup]": "pass"
+  },
+  "production_switch": false,
+  "unknown_settled": false,
+  "real_new_mail": "NOT_VERIFIED",
+  "install_gate": "BLOCKED: Win32_Process access denied, no verified backup",
+  "historical_trigger": "UNKNOWN",
+  "rollback_inventory_sha256": "ef96cb94cc3dcdc09c95e4bfe5d4abd255bb4922182ef21ec7bfa561c384e26f",
+  "rollback_matched": 2876,
+  "local_log_sha256": {
+    "r3build.log": "a31eead45084c910a35af08bcbe04aea95338ce7a83ceb4db2569335a1b5dc0b",
+    "r3full.log": "890335b5165f788c88755cdd3c6c4ed95b9f21f5578ec625e608627f6fb05f4c",
+    "r3full.xml": "09b5849d018e8dd465148a58badecca8e32eb184b97928a204e47c503014eb71",
+    "r3target.log": "c5ff006483e7761cd6feb3acb0245131e4f1bc0362936a5092cfa32218739bad",
+    "r3target.xml": "b965b8f4bd9acf3f1e1d971d17d55bf7e8dcbddef259642019ae5404a7f52f42",
+    "r3verify.log": "5b6c939a271869a09fd553d5eaf5de0081f3d4c8941a7e587d9ee40ceb67caaa"
+  },
+  "artifacts": {
+    "R3_FILES.sha256": "26f480a18f6476c81cea1d3e4302601ae40760d1d891ee96a07b02dc3360f107",
+    "R3_MODULES.sha256": "c1d00773f3dd54bc4e7e3414f876b0a74f2cff65904052b51dc111f717b59fa8"
+  },
+  "exe_sha256": "7f1b71efc00a20432b1dfb64040f2856ac7a8bfd2e92319a67bd524ad49e5e45",
+  "verification": [
+    "manifest_entries = 2876",
+    "files_on_disk = 2876",
+    "missing = 0",
+    "hash_mismatch = 0",
+    "unexpected = 0",
+    "VERIFY_RESULT = PASS"
+  ],
+  "scan_pass": true,
+  "self_check_pass": true
+}

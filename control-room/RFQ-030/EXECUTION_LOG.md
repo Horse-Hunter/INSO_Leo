@@ -70,3 +70,23 @@ Guard audit against installed source (line references are locators, never identi
 
 - 21:03 CST / 13:03 UTC production recheck: same two processes, original c4a8edff…e763d and both configuration fingerprints unchanged, Chrome 16560, DB quick_check OK, 44 settled / 1 unknown, 4 holds, 251 SENT / 46 SUPPRESSED / 2 UNKNOWN. No later command or scheduler entry. No production mutations by Executor.
 - 21:04 CST / 13:04 UTC single R2 BuildOnly on detached clean d6202d8 in sibling rfq030-r2-build, preserving R1. Same locked 3.12.10 interpreter and Tcl environment. Candidate build/windows-release-stage-1.7/dist/INSO_V1.7/INSO_V1.7.exe SHA256 44d759e7f92ddf7acf9f8579c4c0b7c30b942c13db73a91eb0c42092bd456493. Official frozen --self-check and RELEASE_SCAN_OK. verify_release_candidate recomputed 2876 entries, none missing/changed/extra. Compared embedded PYZ with optimize=1 compilation (filename normalization only), 135 modules plus entry matched, vault component byte-identical. See committed R2_FILES.sha256 and R2_MODULES.sha256, including SHA of actual CRLF checkout source bytes. These are Executor measurements, not independent CEO verification or permission to install. Original rollback inventory preserved. No formal ref or production changes.
+
+## RFQ-030 R3 · 2026-12-17 CST · REVIEW_REQUIRED / PRODUCTION_RECOVERY_BLOCKED
+
+### 先核恢复条件
+
+- 现场与原 SQLite 只读（mode=ro，query_only，UTC 转 +08:00）。23:19 复测 GUI 20880、observer 21884、Chrome 16560 响应，日志仍止于 16:40:52 GOOGLE_TAB_IDENTITY_UNCONFIRMED。quick_check ok，44 SETTLED / 1 UNKNOWN，4 active holds，收件人 251 SENT / 46 SUPPRESSED / 2 UNKNOWN。暂停未解除。历史具体触发 UNKNOWN，未证明与未知写入有因果关系。
+- 标识仅列 SHA256 前十位。16:24:56.410 的 UPDATE_RESULT_UNCONFIRMED 通知、review、原 workflow item、record identity 和 active hold 同一询价（fde2107a87，episode 1），定位到单一源行，源状态发给采购。ROW_FAILED，effect_uncertain=true，popup_timeout=false，无原报价回执。16:24:58.930 SENT 是告警发送结果，12/16 20:42:22 SAVED 是此前采购记录。两者均不能确认本次报价。16:24 分钟内未见可作确认的非通知事件。
+- 唯一 UNKNOWN 635781aeb7，16:24:51.487721，GOOGLE_WRITE / GOOGLE_WRITE_UNCONFIRMED，无 settled_at。document_key d820357f0c 与该行所属 spreadsheet 匹配，全部 45 条意图共用该文档。16:24:46.133322–46.633539 已结算另一笔。此前 16:23:41/45、16:24:14/19 也成对出现。意图表无 inquiry、行、范围、动作或请求回执。可证同文档，不能用时序分配动作或确定实际投递。
+- 正式源码 22d196bb 与本轮相关报价路径一致。v13_quote_update.py:258 起先写 14 格，输入不明走 QUOTE_INPUT_WRITE_FAILED 且不点击。外部写后刷新，再由 v13_integration.begin_dispatch 预写 UPDATE_RESULT_UNCONFIRMED。google_quote_update.py:899 起在实际 click 之前领取文档写入，随后仍可能中断。原生更新是较强候选，hold 无法证明点击或已插入/已存在。
+- 检查本地日志、Playwright 留档、生产目录及可用只读入口。16:24:40–16:25:15 未找到独立落盘回执。当前工具无法从受保护的最小化原会话取得版本历史或 ERP 原始回执，未找到现成历史核验接口。未改页面、凭据、连接、记录或保护。不能以当前表值替代历史。
+- **原程序恢复** 先在原授权会话取同期版本和审计记录，分别定位来源行、14 格修改、具体请求及原生更新结果，交叉验证 ERP 原单，正面证明是否生效。缺证保持文档及订单保护。confirm_dispatch 仅认可同次 token + UPDATED_INSERTED/UPDATED_ALREADY_EXISTS，cdp_pages.py:224 的 settle 属于当前租约。未找到事后受控结算入口，请 CEO 决定处置途径。须有专笔授权、有效备份和复核才可受控处置，另核原页面身份、其余保护与恢复授权。未证明其他模块可独立运行。
+- **安装修复版** 还需源码及候选审核、原 Windows CurrentUser 和凭据验证、合法 Win32_Process 枚举、正常停机授权与停稳后有效备份报告、回退兼容检查及明确安装/启动授权。复查枚举仍拒绝访问，沿用 R2 脚本拒绝结论，未提权。原安装 EXE c4a8edff… 及 _internal 逐项复算 2876/2876 匹配原 rollback.sha256，清单不能替代备份。R2 包作废。未 Stop/安装/Start、结算、重放、造单、发信或移动发布引用。
+
+### 最小修复与复验
+
+- B1 在 purchase_completion.py 对本次结果记录首次确证，backend.py 仅在原关页流程后核对该结果、持久状态及 SAVED。待回写、排除、旧确证、取证异常均不借用。重复或人工完成还需状态一致，无等待和采购记录。原关页/写回和无关历史保护不变。
+- B2 在 mail_research_composition.py 逐读记住借用 checkpoint 明确抛出的 deferred，清理后对吞掉及转译均恢复延期。清理不明保护优先。保留确已完成的观察。未动站点、原截止、SMTP、来源身份或防重。
+- tests/launcher/test_rfq030_r2.py 用真实 PurchaseCompletion、持久测试账本及假 Google 走原等待与两个线程，用等价适配器模拟吞掉、转译和清理失败。改前 19 通过、write_pending/excluded/swallowed/translated 4 失败，改后 23 通过。模拟六站 +40 至 +74.5 两封详细，+119 仅一站两封基础。未验证真实站点及自然来信。
+- 冻结 [c6b12012af1086dd029b56e08237df77609a6f98](https://github.com/Horse-Hunter/INSO_Leo/commit/c6b12012af1086dd029b56e08237df77609a6f98) 与本地 3e46fbc 父链不同，根树 dbe0652012a4d72869212a06577632bd8e6d479c 相同。受影响 238/238（42.05s），全量一次 4492 = 4478 PASS + 2 FAIL + 12 SKIP + 0 ERROR（376.75s）。逐项与 R2 同名异常完全一致：DPAPI 1 fail/11 skip、RFQ-026 历史文字扫描 1 fail、symlink 1 skip，仅沿用 CEO 离线例外。6 项回退用例通过。Ruff 和 diff --check 通过。
+- 隔离 ../rfq030-r3-build/build/windows-release-stage-1.7/dist/INSO_V1.7 单次 BuildOnly，锁定环境，自检与 RELEASE_SCAN_OK 通过。EXE SHA256 7f1b71efc00a20432b1dfb64040f2856ac7a8bfd2e92319a67bd524ad49e5e45。逐文件 2876/2876 无缺失、多余或差异，PYZ 135 模块及入口按 optimize=1 编译归一文件名逐一比对，vault 文件字节摘要一致。四树、命令、日志及两清单摘要见 [R3_RESULTS.json](R3_RESULTS.json)，仅供复核，未安装。
