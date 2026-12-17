@@ -1,6 +1,6 @@
-# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— CEO R1 要求整改
+# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— CEO R2
 
-**当前状态：`CHANGES_REQUESTED / NOT_READY_FOR_INSTALL`。** [CEO Review R1](RFQ-030/REVIEW.md) 针对固定证据提交 `5073e5a0ee850509f88302ac1d86d1e80683cdc0`。现场据报告程序未崩溃，而是报价业务安全暂停，具体触发仍 UNKNOWN；已修正告警分类，未闭环根因。重要询价详细报告因轮内调研阻塞迟到，借用既有订单间安全等待的方向合理，须修复逐站期限/待发保护并证实真实并发接线；全量回归安全相关失败须归因。候选 30843143… 禁止安装，继续同一 Executor/独立工作树完成 R2。生产据报仍暂停，优先只读核实安全恢复条件，未经另行 Owner 授权不停止/安装/启动；无历史重放，无正式晋升。 [Task Spec](RFQ-030/TASK_SPEC.md) · [Executor 报告](https://github.com/Horse-Hunter/INSO_Leo/blob/5073e5a0ee850509f88302ac1d86d1e80683cdc0/control-room/RFQ-030/FINAL_REPORT.md)。RFQ-028 结案，RFQ-029 观察与历史保护保留。
+**当前状态：`CHANGES_REQUESTED / PRODUCTION_RECOVERY_BLOCKED`。** [CEO Review R2](RFQ-030/REVIEW.md) 针对固定证据 `b38447798592272b29411824574f29370fd23ca1`。两次业务暂停的具体触发 UNKNOWN，诊断链审核接受，不再重复历史查因。16:24:51 新增 1 UNKNOWN 写入与新增 hold，须优先现场只读核实外部效果及恢复条件；不能重启清除保护。R2 已通过截止/收件人终态差分验证及主要回归归因，尚须补齐真实结算判据及适配器吞掉中断的两项窄修。候选 44d759e7… 不批准安装；Windows CurrentUser/进程枚举及备份门禁未过。继续唯一 Executor 的原隔离工作树完成 R3，不改其他业务或历史保护。无额外生产授权，不重放、不晋升。 [R2 报告](https://github.com/Horse-Hunter/INSO_Leo/blob/b38447798592272b29411824574f29370fd23ca1/control-room/RFQ-030/FINAL_REPORT.md) · [Task Spec](RFQ-030/TASK_SPEC.md)。RFQ-028 结案、RFQ-029 观察保留。
 
 ---
 
