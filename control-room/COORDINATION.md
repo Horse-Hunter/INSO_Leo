@@ -1,3 +1,9 @@
+# RFQ-030 · V1.7 崩溃邮件与详细市场询价故障（2026-12-17）— 待取证修复
+
+**当前活跃任务：`INVESTIGATE_AND_FIX / ROOT_CAUSE_NOT_YET_VERIFIED / REVIEW_REQUIRED`。** Owner 报告 12-17 早间崩溃邮件、12-16 重要询价邮件内详细市场询价不可用。Executor 请按 [RFQ-030 Task Spec](RFQ-030/TASK_SPEC.md) 在新隔离工作树接管、取证并最小范围修复两项，分别验证。源码初查仅确认已存在详细报告和 120s 兜底，补充邮件现为关闭；不预设根因、不重发历史邮件或采购。生产现场尚未重新核验；生产 Stop/安装/启动须满足 CEO 独立审核、现场门禁及另行明确 Owner 授权；不晋升正式分支。RFQ-028 结案、RFQ-029 历史观察及所有 UNKNOWN/保护保留。
+
+---
+
 # V1.7 正式晋升 · 2026-12-11
 
 Owner 授权 V1.7 晋升，CEO 复核隔离执行方案。已审核候选证据通过 PR #15 合入 `develop`。`main` 的正式版本由标签 `release/v1.7-official-20261211` 追溯，上一正式版 V1.6（`d954e0a5`）对应 `release/previous`。候选四棵源码与验证树及历史工作树隔离证据见 [CEO 交接](CEO_HANDOVER.md)。
