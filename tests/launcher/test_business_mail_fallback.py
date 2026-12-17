@@ -1308,13 +1308,12 @@ def test_row_loan_is_revoked_before_resuming_foreground():
 
     budget = ResearchBudget()
     with budget.foreground():
-        with budget.closed_row():
-            with budget.background() as checkpoint:
+        with budget.closed_row(), budget.background() as checkpoint:
+            checkpoint()
+            with budget.foreground():
+                assert not budget.row_window
+            with pytest.raises(ResearchDeferred):
                 checkpoint()
-                with budget.foreground():
-                    assert not budget.row_window
-                with pytest.raises(ResearchDeferred):
-                    checkpoint()
         assert not budget.row_window
         with pytest.raises(ResearchDeferred), budget.background():
             pass
