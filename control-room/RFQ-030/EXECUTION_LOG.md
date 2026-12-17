@@ -99,3 +99,10 @@ Guard audit against installed source (line references are locators, never identi
 - 同 Windows 会话编号下执行原脚本同款 Get-CimInstance Win32_Process 查询仍拒绝访问，随机测试数据 CurrentUser DPAPI Protect 失败，未涉及真实密钥。原 GUI 未退，verify_database_backup.ps1 408–445 明确拒绝 open_write_intents=1。未以在线一致性检查冒充备份，未生成停稳取证副本或发布 PASS 报告。R3_FILES 与 EXE 摘要均与 CEO 核准值一致，原 verify_release_candidate.ps1 复核 2876/2876 PASS。
 - 单笔干跑准入结论为拒绝，未调用任何结算原语。先取得可证明请求身份、对象、结果及无在途的独立授权审计渠道。在原用户可通过枚举和 DPAPI 的环境正常停稳，保留含 UNKNOWN 的一致取证副本。仅对副本绑定配置和账本哈希、完整 intent ID、文档、创建时间、原状态及计数，核对证据和处理分支，原子条件变更仅允许该笔 1→0、44→45，重复、并发变化、异常或不确定全部拒绝，核对其余持久数据不变，提交前后差异供 CEO 和 Owner 专笔核验。此方案未执行。仍需另行通过原发布备份、回退与安装门禁。
 - 保留原暂停现场。未停机、结算、安装、启动、重放、清除保护或改变发布引用。真实新单仍未验收。
+
+## 2026-12-17 23:37–23:43 CST · Owner 已退出程序，单笔补写范围确认
+
+- Owner 已退出原程序。Get-Process 未再观察到 GUI 20880 和 observer 21884，Chrome 16560 保留。23:37:23 以独占只读句柄复制配置指定的原账本，复制时无 WAL、SHM 或 journal。原件和本地取证副本 SHA256 同为 0deaf4255fa6f84d6fa3fdb41c19c5d3722af23768652c434a046cb51e526839，integrity_check 均 ok。只读检查后 WAL 为 0 字节，两主文件摘要不变。52 笔采购记录，44 SETTLED、1 UNKNOWN、4 active holds、251 SENT、46 SUPPRESSED、2 UNKNOWN 收件人。原 verify_database_backup.ps1 实测 FAIL，Win32_Process 枚举拒绝访问。副本仅取证，不能作为发布 PASS 报告。
+- Owner 人工确认目标行未见实际写入，接受 Google 表格重复写入风险，明确授权仅将对应 ERP 已有报价写入 Google 报价输入并点击更新，不再提交 ERP 采购。保留既有切换授权。该确认不能独立定位文档意图 635781aeb7 的动作、14 格历史或后发效果，不将其标记 NOT_APPLIED。
+- 对照同哈希副本，询价 fde2107a87 采购 SAVED，报价保护 UPDATE_RESULT_UNCONFIRMED 仍 active，quotation 仅有 effect_uncertain，无该单采购价格基线。不可据此拼装 ERP 报价。manual_order.py 对此原保护拒绝单笔重跑，安装器和备份门禁均拒绝非零写入。未重放、补写、提交采购、结算、安装或启动。
+- 请 CEO 复核在原授权 Windows 会话内取得独立 ERP 原报价、Google 操作历史和无在途证据的可用路径，区分原意图受控处置及仅表格补写。实际单笔结算仍须独立审核。不得以风险接受直接解除原保护。状态 STILL_UNKNOWN / RECOVERY_BLOCKED。
