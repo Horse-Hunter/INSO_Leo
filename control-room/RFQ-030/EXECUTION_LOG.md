@@ -90,3 +90,12 @@ Guard audit against installed source (line references are locators, never identi
 - tests/launcher/test_rfq030_r2.py 用真实 PurchaseCompletion、持久测试账本及假 Google 走原等待与两个线程，用等价适配器模拟吞掉、转译和清理失败。改前 19 通过、write_pending/excluded/swallowed/translated 4 失败，改后 23 通过。模拟六站 +40 至 +74.5 两封详细，+119 仅一站两封基础。未验证真实站点及自然来信。
 - 冻结 [c6b12012af1086dd029b56e08237df77609a6f98](https://github.com/Horse-Hunter/INSO_Leo/commit/c6b12012af1086dd029b56e08237df77609a6f98) 与本地 3e46fbc 父链不同，根树 dbe0652012a4d72869212a06577632bd8e6d479c 相同。受影响 238/238（42.05s），全量一次 4492 = 4478 PASS + 2 FAIL + 12 SKIP + 0 ERROR（376.75s）。逐项与 R2 同名异常完全一致：DPAPI 1 fail/11 skip、RFQ-026 历史文字扫描 1 fail、symlink 1 skip，仅沿用 CEO 离线例外。6 项回退用例通过。Ruff 和 diff --check 通过。
 - 隔离 ../rfq030-r3-build/build/windows-release-stage-1.7/dist/INSO_V1.7 单次 BuildOnly，锁定环境，自检与 RELEASE_SCAN_OK 通过。EXE SHA256 7f1b71efc00a20432b1dfb64040f2856ac7a8bfd2e92319a67bd524ad49e5e45。逐文件 2876/2876 无缺失、多余或差异，PYZ 135 模块及入口按 optimize=1 编译归一文件名逐一比对，vault 文件字节摘要一致。四树、命令、日志及两清单摘要见 [R3_RESULTS.json](R3_RESULTS.json)，仅供复核，未安装。
+
+## 2026-12-17 23:30–23:33 CST · R3 复产核验 · STILL_UNKNOWN / RECOVERY_BLOCKED
+
+- 已收到 Owner 正常停机、生产覆盖安装、业务启动授权，门禁通过后无需重复请求。按 develop 的 CEO R3 第一节执行。无新增源码、构建或全量测试。
+- 现场旧 GUI 20880、observer 21884、Chrome 16560 前后响应，127.0.0.1:9222 仍由 16560 监听。Owner 还原原窗口后只读查看总览和异常通知，三个模块均暂停，无可见执行任务，告警仍列 1 个文档写入未确认，日志末条 16:40:52 GOOGLE_TAB_IDENTITY_UNCONFIRMED。原 Chrome 窗口 264346 可见一个 INSO_CREATE 空白页和两个同名报价表页，没有可见 ERP 页。无法可靠分配同名页与原操作的归属或确认原生脚本在途状态。未切换、刷新、关闭、创建页面，未另接 CDP，未变更 profile，未独立验证登录身份。
+- V1.7 runtime 联接 V1.4，依据实际 production.json 的 sqlite_path 只读访问 V1.2 账本，integrity_check ok。44 SETTLED / 1 UNKNOWN，4 active holds，通知 251 SENT / 46 SUPPRESSED / 2 UNKNOWN。原询价 fde2107a87 的 hold 仍 active episode 1，原工作项 COMPLETED 时间在前一日。唯一意图 635781aeb7，文档 d820357f0c，16:24:51.487721，未结算。复查 16:24:40–16:25:15 无新增独立落盘回执。未获得来源行或 14 格版本历史、原生请求结果和 ERP 持久结果。无法排除后发效果。未达到 APPLIED 或 NOT_APPLIED，不具备行级隔离依据。
+- 同 Windows 会话编号下执行原脚本同款 Get-CimInstance Win32_Process 查询仍拒绝访问，随机测试数据 CurrentUser DPAPI Protect 失败，未涉及真实密钥。原 GUI 未退，verify_database_backup.ps1 408–445 明确拒绝 open_write_intents=1。未以在线一致性检查冒充备份，未生成停稳取证副本或发布 PASS 报告。R3_FILES 与 EXE 摘要均与 CEO 核准值一致，原 verify_release_candidate.ps1 复核 2876/2876 PASS。
+- 单笔干跑准入结论为拒绝，未调用任何结算原语。先取得可证明请求身份、对象、结果及无在途的独立授权审计渠道。在原用户可通过枚举和 DPAPI 的环境正常停稳，保留含 UNKNOWN 的一致取证副本。仅对副本绑定配置和账本哈希、完整 intent ID、文档、创建时间、原状态及计数，核对证据和处理分支，原子条件变更仅允许该笔 1→0、44→45，重复、并发变化、异常或不确定全部拒绝，核对其余持久数据不变，提交前后差异供 CEO 和 Owner 专笔核验。此方案未执行。仍需另行通过原发布备份、回退与安装门禁。
+- 保留原暂停现场。未停机、结算、安装、启动、重放、清除保护或改变发布引用。真实新单仍未验收。
