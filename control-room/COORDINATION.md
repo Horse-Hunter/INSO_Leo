@@ -1,6 +1,6 @@
-# RFQ-030 · V1.7 崩溃邮件与详细市场询价故障（2026-12-17）— 待取证修复
+# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— CEO R1 要求整改
 
-**当前活跃任务：`INVESTIGATE_AND_FIX / ROOT_CAUSE_NOT_YET_VERIFIED / REVIEW_REQUIRED`。** Owner 报告 12-17 早间崩溃邮件、12-16 重要询价邮件内详细市场询价不可用。Executor 请按 [RFQ-030 Task Spec](RFQ-030/TASK_SPEC.md) 在新隔离工作树接管、取证并最小范围修复两项，分别验证。源码初查仅确认已存在详细报告和 120s 兜底，补充邮件现为关闭；不预设根因、不重发历史邮件或采购。生产现场尚未重新核验；生产 Stop/安装/启动须满足 CEO 独立审核、现场门禁及另行明确 Owner 授权；不晋升正式分支。RFQ-028 结案、RFQ-029 历史观察及所有 UNKNOWN/保护保留。
+**当前状态：`CHANGES_REQUESTED / NOT_READY_FOR_INSTALL`。** [CEO Review R1](RFQ-030/REVIEW.md) 针对固定证据提交 `5073e5a0ee850509f88302ac1d86d1e80683cdc0`。现场据报告程序未崩溃，而是报价业务安全暂停，具体触发仍 UNKNOWN；已修正告警分类，未闭环根因。重要询价详细报告因轮内调研阻塞迟到，借用既有订单间安全等待的方向合理，须修复逐站期限/待发保护并证实真实并发接线；全量回归安全相关失败须归因。候选 30843143… 禁止安装，继续同一 Executor/独立工作树完成 R2。生产据报仍暂停，优先只读核实安全恢复条件，未经另行 Owner 授权不停止/安装/启动；无历史重放，无正式晋升。 [Task Spec](RFQ-030/TASK_SPEC.md) · [Executor 报告](https://github.com/Horse-Hunter/INSO_Leo/blob/5073e5a0ee850509f88302ac1d86d1e80683cdc0/control-room/RFQ-030/FINAL_REPORT.md)。RFQ-028 结案，RFQ-029 观察与历史保护保留。
 
 ---
 
