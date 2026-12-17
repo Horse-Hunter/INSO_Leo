@@ -75,11 +75,18 @@ def build_mail_research(backend):
 
         from .research_budget import ResearchDeferred
         with budget.background() as check_budget:
+            revoked = False
+
             def checkpoint():
-                check_budget()
-                if still_open is not None and not still_open():
-                    raise ResearchDeferred("IMPORTANT_WINDOW_CLOSED")
-                check_budget()
+                nonlocal revoked
+                try:
+                    check_budget()
+                    if revoked or (still_open is not None and not still_open()):
+                        raise ResearchDeferred("IMPORTANT_WINDOW_CLOSED")
+                    check_budget()
+                except ResearchDeferred:
+                    revoked = still_open is not None
+                    raise
 
             try:
                 checkpoint()
@@ -93,10 +100,18 @@ def build_mail_research(backend):
                     result = session.read_source(key, source, order, reference, fx)
                     if still_open is None:
                         check_budget()
-                    return result
+                # Adapters may translate a checkpoint refusal to SOURCE_UNAVAILABLE.
+                # Only a refusal during this read invalidates a cleaned observation.
+                if revoked:
+                    raise ResearchDeferred("IMPORTANT_WINDOW_CLOSED")
+                return result
             except PageTargetCleanupError:
                 if not admission.failed_locally:
                     raise ResearchDeferred("SHARED_RESOURCE_WAITING_OWNER") from None
+                raise
+            except Exception as error:
+                if revoked and not isinstance(error, ResearchDeferred):
+                    raise ResearchDeferred("IMPORTANT_WINDOW_CLOSED") from error
                 raise
     def refresh_catalog(job):
         from src.sheets.google_reader import GoogleSheetsRowReader

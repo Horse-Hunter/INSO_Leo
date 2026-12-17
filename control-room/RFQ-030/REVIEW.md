@@ -1,38 +1,39 @@
-# RFQ-030 · CEO 独立 Review R1 · 2026-12-17
+# RFQ-030 · CEO 独立 Review R2 · 2026-12-17
 
-**结论：`CHANGES_REQUESTED / NOT_READY_FOR_INSTALL`。** 两个问题分别审核；接受已确认的故障分类和详细报告延迟的因果证据，**不接受“完全修复”或安装候选**。生产据 Executor 最近记录仍安全暂停；本次 CEO 通过 GitHub 核验源码/提交/测试代码/执行报告，不能独立进入 Windows、读取实际 EXE 字节/日志数据库、验证真实邮件或执行测试。因此现场数字均是 Executor 报告，而非 CEO 实机确认。
+**结论：`CHANGES_REQUESTED / PRODUCTION_RECOVERY_BLOCKED`。** 本轮接受历史故障调查的证据上限、诊断链、邮件截止/收件人终态修复、主要并发方向及回归归因；不要求重复追查无证据的历史触发。不接受当前候选安装：两处紧邻本轮变更的源码边界仍须修补，更紧急的是下午新增一笔未结算外部写入及 Windows 安装门禁未通过。不得以“故障已找出”或“测试大部分通过”代替恢复。
 
-## 1. 固定审核输入
+## 一、固定输入与独立核验
 
-- 基线 `develop=366fc3bcb48b1e5a7aef38f1d4f93ecdd8a596d1`，候选功能提交 `3bcde2750369d05605724b0646df16e663e94772`，测试整理后 `cefd2b1c5d1e5407ba16b9e55b0f18b07909adf0`；证据提交/远端工作分支 HEAD `5073e5a0ee850509f88302ac1d86d1e80683cdc0`。CEO 核对比较：领先 3、落后 0、11 路径（6 生产源码、2 测试、3 管理/报告文件），无打包/脚本差异。正式 `main=22d196bb96a62311c7cb1905773d18ae1fe50e9f`、正式标签、`release/previous=d954e0a59ca0b31956ad306dca9dab9603acc3f2` 未动。
-- [执行证据](https://github.com/Horse-Hunter/INSO_Leo/blob/5073e5a0ee850509f88302ac1d86d1e80683cdc0/control-room/RFQ-030/EXECUTION_LOG.md) · [交付报告](https://github.com/Horse-Hunter/INSO_Leo/blob/5073e5a0ee850509f88302ac1d86d1e80683cdc0/control-room/RFQ-030/FINAL_REPORT.md)。据报候选 EXE `3084314327c5383720e74348ae5ee27e6b71f2bbfd3ffb8b71ef9489bd10b8d0`，2,876 文件、135 模块；此哈希不构成 CEO 已核验二进制的证明。上次正式 EXE 保留，不能用这次候选的成功自检代替生产验证。
+- R1 证据 `5073e5a0ee850509f88302ac1d86d1e80683cdc0`；R2 固定源码 `3e0bd24ca7f0b1ddc288b76bc430f162d0521246`；R2 证据 `b38447798592272b29411824574f29370fd23ca1`。已通过 GitHub 比较确认固定源码→证据提交只变 6 个文档/证据路径；与 develop `1562c39a29d743a6aa5d03c5250ac1eef2c10bac` 比较领先 6、落后 0，打包/脚本未变。main `22d196bb96a62311c7cb1905773d18ae1fe50e9f`、release/previous `d954e0a59ca0b31956ad306dca9dab9603acc3f2` 未移动。
+- [R2 执行日志](https://github.com/Horse-Hunter/INSO_Leo/blob/b38447798592272b29411824574f29370fd23ca1/control-room/RFQ-030/EXECUTION_LOG.md) / [R2_RESULTS](https://github.com/Horse-Hunter/INSO_Leo/blob/b38447798592272b29411824574f29370fd23ca1/control-room/RFQ-030/R2_RESULTS.json)。CEO 独立读取清单并复算两个 SHA256：2,876 条唯一有效文件路径、137 条唯一有效模块/入口/vault 路径；两清单哈希分别匹配报告 `6b30c8cec5db1ef6caaa01c5fba6e450a4d0d000ebb3184c859fb6ecbfc3a1a8`、`7e33a53186c41796e25d777f4145bf85225f049c5ef0990754b59b720dfdc7f9`；7 个修改过的生产文件 GitHub 内容转 CRLF 后复算匹配模块清单。清单 EXE 条目 `44d759e7f92ddf7acf9f8579c4c0b7c30b942c13db73a91eb0c42092bd456493` 匹配报告。仅证明已提交清单和关键源码对应，不证明 CEO 亲自核验 Windows EXE/所有文件字节；实际打包、自检、进程及现场状态均为 Executor 测量。
 
-## 2. 已接受的事实与方向
+## 二、R1 整改复核
 
-A. 据现场 12-17 09:32:14 报价失败、09:32:17 `GOOGLE_TAB_IDENTITY_UNCONFIRMED`、09:32:18 一封安全暂停通知 SENT，GUI 20880 / observer 21884 存活、无 exit/fatal 或同期系统崩溃证据，随后无调度轮。故确认的是**业务安全暂停（并非已证明的进程崩溃）**。09:31 报价输入故障不能直接证明是同一触发原因。接受新中文诊断（`fault_diagnostics.py`）、定位字段及保留真正保护的方向；未修复暂停根因，具体 guard/底层触发仍 UNKNOWN。日志中的说法与 Owner 已收到邮件一致，未独立获取原收件箱原文。
+### A — 诊断验收，历史触发未结案，恢复被真实未知写入阻断
 
-B. 据现场 12-16 20:31:41 原通知创建、20:31:42 建任务，20:33:43/44 两收件人 basic SENT；整个 inquiry 20:30:57–20:53:32；报告 20:53:33 开始、20:54:07 READY，报告四来源 SUCCESS、一来源无有效价、一来源不可用。已证实前后台准入造成历史机会错失（具体原时点六站可用性仍 UNKNOWN）。借用既有订单间 120 秒安全等待、仅本来待处理的原重要通知、保留 120 秒兜底/15 分钟新鲜度、原 outbox/共享 browser 和禁用补充邮件，是合理最小方向。新增测试确实穿过原业务通知准备、账本和 fake QQSMTPTransport；不能把它当实机发送或完整并发集成证明。
+Executor 报告 morning 09:32、afternoon 16:40 两次报价轮 `GOOGLE_TAB_IDENTITY_UNCONFIRMED`，GUI/observer 持续响应，没有异常退出/重启证据；两次为业务安全暂停，不是两次进程崩溃。16:22 有恢复后的新轮，谁发起恢复未知；16:24:51 同文档新增 `GOOGLE_WRITE_UNCONFIRMED`，16:40 再暂停，时间相近不能证明前者导致后者。21:03 据报原 EXE c4a8edff…、GUI 20880/observer 21884 与 Chrome 9222 不变，无后续轮；SQLite quick_check OK，44 SETTLED + 1 UNKNOWN 写入，4 active holds、2 UNKNOWN 收件人。不能以之前 39/3 的数字覆盖现在保护。
 
-## 3. R2 必须完成的整改（一次性，不扩张 RFQ）
+已审读实际 guard 审计及 `test_guard_to_disk`，直接/包装/清理路径通过真实 GUI 日志过滤器与文件 handler 且保留原停止/告警机制。接受 P0-A 的取证、隐私及**诊断性改进**，不再要求从不存在的历史记录还原具体标签页。不能声称故障根治，亦不能放宽真实身份或写入保护。两次历史具体 guard `HISTORICAL_TRIGGER_UNKNOWN`；新诊断用于后续自然验证。
 
-### P0-A — 业务暂停的根因与安全恢复（当前仅诊断，不能关闭）
+### B — 邮件链路主体通过定向审查，剩余两点最小修正
 
-1. 现有修复 `backend.py::_google_identity_stage/_runtime_error` 和 `fault_diagnostics.py` 只改日志/展示，不改变发生同样事件后仍全业务停止的行为。对**同一次**暂停做一次有边界的调用链审计：结合现场 09:31-09:32 全部已存在日志（特别是脱敏 step/class、报价事件、页面/写入持久证据、owner/target registry 若可只读得到；不要读取密码、关闭页面或重试真实订单），逐一排除 `google_quote_update.py`、`google_web.py`、backend 退出清理处同 reason 的可能 guard。重用现有 RFQ-028/029 真实保护与 `GoogleReadTargetUnavailable`、隔离读错误、现有有界恢复；只对能**正面证明无写入、无未知、确切只读目标的暂态**修复分类/安全重新取证，真实 target/document/ownership mismatch、detach/cleanup 不明、保护页、提交/报价不确定仍硬停止。禁止基于单一 reason_code 一律放宽，禁止清除/改写历史 hold 或盲目重试。
-2. 若现场证据确实不足，不猜根因：说明逐支排除结果及哪些无法排除；针对已证实的具体安全误停分支才改行为，否则保持 `HISTORICAL_TRIGGER_UNKNOWN / DIAGNOSTIC_ONLY`，将该部分列为未完全闭环。证明可通过原授权范围正常恢复业务的条件，但在 Owner 正常停/启动授权与现场门禁前不执行。务必把“程序恢复运行”和“历史触发根因已修好”区分。
-3. 新 stage 字段目前仅 test synthetic LogRecord 且直接调用 `_retain_google_entry`；用已有真实日志过滤器（`src/gui/main.py::_SafeRuntimeLogFilter`）/落盘链验证实际 guard 的脱敏阶段和真实告警显示，覆盖直接、包装及清理传播的典型分支；一次告警、真实 hard hold、正常不误报、原程序退出分类不变。不能仅凭行号推断页面身份或暴露 target ID。
+认可 R2 在领取和逐站/会话 checkpoint 用原 command 创建时间、PENDING/SENDING/RETRYABLE_FAILURE、50ms 查询锁等待与 generation 复查；终态或截止不继续借用，普通空闲期及补充邮件政策不变。提交的实际 composition、原 wait、真实二线程、fake SMTP 差分测试有说服力：常规旧路径 two basic，新路径 mixed case 六站（模拟 +40→+74.5 秒）two detailed；119 秒领取后只完成第一站。真实网站并发、实际自然新邮件仍未验证；不能承诺永远提供六站价格。
 
-### P0-B — 借用窗口必须与原通知寿命、资源安全闭环
+**P0-B1（真实生产结算判据）**：`backend.py:3035-3047` 将 `PurchaseCompletion.process() is True` + **调用前** V12FlowResult.business_state 当作已结算。实际 `src/launcher/purchase_completion.py:56-92, 95-117` 的 True 是“可结束当前 INSO 页面”，不是“来源状态已确认”：`_write_back` 捕获 Google 写回异常，写入持久 `STATUS_WRITE_PENDING` 后仍返回 True；原 V12FlowResult 在 `v12_flow.py:1227-1238` 早已构造，仍可能为 PURCHASE_RECORDED。R2 的 `test_original_wait_and_worker` 将 process mock 为 True/False，无法覆盖此真实分支。修正仅借用门禁：依据 completion **之后**的持久业务状态及原有确证状态/写回结果，排除待回写、未结算或无法证明（不把 True 当回执），相同订单/本次结果关联；确认为 DUPLICATE_STOPPED/HUMAN_COMPLETED 等无待处理效果才借用。不得为此改变原正常采购/回写/关页流程或全局阻断无关历史 hold。新增真实 PurchaseCompletion + 假 Google 失败/成功路径的两端测试，证明失败后仍按原流程处理但不借用；正常路径仍 detailed。只影响新借用条件。
 
-1. 可复核缺陷：`mail_research_store.py:223-242` 的借用 claim 仅在领取时查 `c.created_at` 和 recipient PENDING；`mail_research.py:274-287` 后续逐站只有通用 `review_business_job` 与 `admit_important`，后者只看窗口/停止等，未复核原通知期限/仍待发送收件人。`review_business_job` 只查 original recipient 名单/原订单（`notification_command` 返回全部收件人，不是待发送状态）。例如在第 119 秒领取、第一站跨截止、原信已按 basic 发出但 closed-row 还在，下一站仍可继续借用。此为新增加的权限范围超出声明，并抢占有限资源，不是已发现重复 SMTP。修复为借用初始和逐站/已有 checkpoint 的有界只读、同一原 command/收件人待处理与 deadline 复核，截止或已全 SENT/UNKNOWN/SUPPRESSED 不再发起新站；已开始的隔离只读按现有所有权安全退场并保存真实进度，不强杀/关他人页。不改通知 dispatch/retry 语义；PENDING/SENDING/RETRYABLE_FAILURE 的真实竞争需按原账本语义准确定义和证明，避免暂态领信本身无谓饿死研究，绝不重新发送。非借用普通空闲期/IMAP/followup/TP 保持原行为；补充邮件仍关闭。
-2. `ResearchBudget.closed_row` 用 generation 使未来 checkpoint 无效，并不等待已进入的 native call 或 cleanup 完成；原 `foreground` 特意不阻塞于背景 gate。该设计不自动等同不安全，但新窗口把这种重叠从自然空闲期扩大至询价轮内，并可能嵌套报价、TP/新订单。**证明**实际原 `_wait_between_rows` 调用点只发生在已结束且安全释放的订单之间，且原页面/文档写入保护、共享 PageResourceAdmission + 精确 owned target/读资源清理足以保护真正并发（不要新建浏览器、阻塞前台节奏或动交易安全）。需覆盖 foreground 复入、窗口截止、stop/手动请求、后台在 native call 中/清理失败、同时 due quotation/TP、既有 hold、浏览器外部/他属页、跨线程竞争、现有独立服务不产生额外业务动作；证实失效停止后续站点、已开始的操作只安全收尾。若实证原门禁不能隔离，则在原边界精确修补，不把 generation 当成已排空事实。
-3. 当前提交的新集成测试 `test_important_mail_during_long_inquiry_uses_only_closed_row_wait` 手工替换 `admit_important`、手工 `budget.closed_row()`、同一线程连续调用，6 次源读取后的时钟直接跳到 +75s；未经过实际 `build_mail_research` production admission wiring 或 `_wait_between_rows` 及真实并发启动/退出。日志另声称运行了完整 differential rehearsal，但没有提交其可复现脚本/脱敏机器结果。把**那次实际的生产接线差分复演**变为可运行回归（或提交同等证据），照昨日相对时间/订单/来源结果复现 before basic→after detailed，展示每站耗时/实际 120 秒门禁、完整双格式及逐收件人证据、窗口抢占/过期/终态/部分成功/全不可用、身份或新鲜度错配、重启与重复领取都不改变既有安全。若正常状态无法在真实窗口完成，明确仍可能 fallback 的条件和比例证据，不以改 timeout 掩盖。当前没有授权实际发测试邮件或重放昨日单；真实新单仍标未验证，后续自然邮件验收。
+**P0-B2（中断不是来源失败）**：`mail_research_composition.py:78-96` / `mail_session.py:65-72` 在 borrow 时允许完成清理后的观察穿越 deadline/foreground preemption，这是合理的；但真实站点适配器会捕获异常、转化成失败结果（例：`cdp_pages.py:738` 在新建 owned target 前调用 checkpoint，`icnet.py:687-691` 会把该异常包装为 BROWSER_FAILURE，`icnet.py:804-827` 将 IcNetError 转为 SOURCE_UNAVAILABLE；其他 CDP 适配器也可能包装）。R2 borrow 的 read_complete 只看 admission，外层不再检查 budget。若在 session 初始 checkpoint 到 adapter 建页间撤销，checkpoint 已阻止读，但适配器吞掉后可能被当作实际完成的来源失败写入 progress；如果有其他有效站，则错误地展示未查询站为不可用，亦失去下一安全窗口重读机会。请在当前借用 checkpoint 包装**保留本次明确撤销/deferred 证据**，如惰性标记及清理后复核；一旦曾因 generation/期限/终态/准入而抛出 deferred，绝不把被翻译的结果当已完成，不丢弃真正已经读取且成功清理的事实。共享/owned cleanup 不明仍优先按原保护处理。不跨站重构：测试真实 adapter 错误翻译或同等可复核 seam，在撤销时模拟包装/吞掉确认不 checkpoint 假不可用；原无价/确证不可用结果、完成后自然过期与正例不变。保留 original SMTP、deadline、source identity、防重。
 
-### P0-C — 候选回归/发布证据
+### C — 回归归因与装机
 
-全量 4469=4447 pass+6 fail+4 error+12 skip；报告称十 nodeid 在基线复现，补旧 commit 后 4 setup error 对应回退套件已通过。接受“报告不隐瞒”的做法，不接受全量 PASS。特别 `test_safe_yield_surfaces.py` 的三个失败正涉及被本次借用新增重叠的前台交接/关闭，不能因为同 ID 基线失败就当无安全意义。给出 baseline/candidate 同一环境同一失败断言和 class、最小复现，区分真实保护缺口、旧契约夹具错误、环境限制；如为真缺口且本次影响，闭合；若确证仅旧夹具、环境则提供等价当前保护的正/负验证。不为全绿删除/跳过/弱化断言，不顺带做无关重构。DPAPI 权限与历史 marker 同理说明；列 12 个 skip nodeid/reason，补齐回退固定对象后冻结源再运行一次全量；无关已证明的环境例外可由 CEO 逐项接受，当前未批准例外。提供最小机器可读脱敏结果（before/after、测试命令、nodeid、原因、digest、源树对应、候选文件/模块清单和自检/安装门禁的证据）；勿把本地哈希清单的哈希直接当 CEO 核验文件内容。
+4,487 = 4,473 PASS + 2 FAIL + 12 SKIP + 0 ERROR。R1 安全相关四项（3 个 safe_yield、1 个 wrong-origin）已修复旧 FakePage 缺失 #YZM 识别，保留原断言与当前生产登录/关闭规则；接受。六项真实旧版兼容测试通过。R2_RESULTS 列出全部 12 跳过原因。RFQ-026 历史日志扫描命中描述合成载荷的文字，CEO 已直接检查原行及扫描测试，确认为文字命中而非发现真实凭据；接受该**既有测试异常**，不删历史或削弱测试。Symlink 跳过为既有环境限制，与本次修改无关，接受为离线例外。DPAPI 相关 11 skip + 1 fail 与 Windows 用户上下文有关，源码未变，接受为**离线基线限制**，但不代替真实装机 Windows CurrentUser/凭据及安装门禁验证；尤其 `verify_database_backup.ps1` 正确拒绝无法执行 Win32_Process 枚举的环境。当前无有效验证备份报告，生产安装禁止绕过进程检查。无需为无关历史问题扩大代码重构；仅 B1/B2 确证回归后冻结，执行受影响测试及一次全量/有证据的例外，构建一次新候选，核验清单。R2 候选 44d759e7… 已被新源码更改需求取代，禁止安装。
 
-## 4. 下一行动与权限
+## 三、紧急现场处置与下一步（同一窗口、两条并行工作线但唯一 Executor）
 
-继续**原 RFQ-030 独立分支/原隔离工作树**，执行 R2 三项、提交 source freeze 与证据至独立分支；合并最新 CEO 文档时 preserve 所有旧工作树。不要重复无效构建；仅在源冻结并完成回归后正式构建候选。初始候选 30843143… 暂不批准安装。修正后的 source diff 和证据交 `Review RFQ-030`。若底层历史触发未知，报告如实保留并将可安全恢复/自然观察与根因结案分开，CEO 不会要求为了归因造单或使生产再次崩溃。
+1. **恢复工作优先于打包**：先现场只读取证 16:24:51 唯一未知 write intent 与新增报价 hold 的精确关联：原本业务操作/文档/对应行或 14 格输入与报价动作、当时请求/回执、来源表版本/改动历史、ERP 原记录及原 SQLite 事件，核查当前状态及未知影响是否能正面证明。保留原页面及所有旧保护。若可靠外部证据不能确定该 intent 的具体对象或结果，明确 UNKNOWN 与阻断，绝不凭现有单元格状态、时间接近或重启推断；不执行原写入/点击、不手改库、不清除 hold。先给出可恢复/不可恢复的具体条件。任何实际结算使用既有受控机制且有针对该笔的明确授权、证据、备份和复核；没有受控机制时报告给 CEO 决策，不发明绕过。
+2. 原程序 21:03 据报仍暂停。可以只读盘点并准备恢复方案；在原 Windows 登录用户上下文确认合法进程枚举及备份门禁可用（权限受限，不从隔离环境绕过，不擅自提权、终止或启动程序）。若恢复需要 Owner 操作或明确授权，集中说明一次，区分“恢复原程序日常业务”和“安装修复版”，并明确是否存在未知写入阻断。若可证明其他只读模块安全但该文档未结算，须保持该文档写入保护，不能宣称正常生产；不要通过全局禁用功能冒充恢复。
+3. 同一独立工作树完成 B1/B2 的两项窄修与必要回归；不再重复已接受 A 历史查因、测试基线、受审其他模块。固定源码/新候选、实机门禁与未知处置证据交 CEO。R2 已完成的持久检查、真实差分复演、日志等不重做，除非相关源确有变动。Owner 原意是彻底修好；真实自然新重要询价验收仍在授权试运行后，无新单不造单。
+4. **本 Review 不批准 Stop/安装/Start/结算未知真实效果、不移动 main/previous/tag、不重发历史邮件或订单。** 仅只读取证与隔离修复/候选准备。待现场可安全恢复的证据、源码复核及明确 Owner 授权，再进行既有正常切换/恢复；不能因为长期停机略过未知效果保护。
 
-生产据报仍处于安全暂停。优先只读核对现场是否仍暂停、当前进程/退出意图、真实外部写入及 39 settled / 3 holds / 2 UNKNOWN recipient 等现存保护（数字是时点快照，不能以旧值代替实时核验），报告可恢复门禁。未有单独 Owner 停/启动、覆盖安装授权，**本 Review 不授权生产切换或恢复运行**。如 Owner 需要尽快恢复现行版本，先提交真实安全门禁核验再取得对应授权，不因停机时间而跳过持久保护。不得重放真实订单/邮件；不晋升 main，不动 previous/tag；既有 RFQ-028/029/历史 UNKNOWN 保留。
+R2 关闭 R1 绝大多数缺项；上述是依据本轮源码审阅新发现的精确边界，而非再一轮全面重构。执行者仅需 `继续执行 RFQ-030 R3，按 CEO 最新 REVIEW.md 优先核实下午未知写入及恢复条件，并完成两项窄修。`
+
+历史审核：[R1 独立 Review（固定提交）](https://github.com/Horse-Hunter/INSO_Leo/blob/1562c39a29d743a6aa5d03c5250ac1eef2c10bac/control-room/RFQ-030/REVIEW.md)。

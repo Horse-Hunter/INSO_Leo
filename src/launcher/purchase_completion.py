@@ -39,6 +39,7 @@ class PurchaseCompletionActions:
         self.follow_up_store = follow_up_store
         self._clock = clock or (lambda: datetime.now(UTC))
         self._settled_status_ids: set[str] = set()
+        self._confirmed_status_result = None
         # RFQ-021-R3 P0-A: a scoped run must not reconcile orders it does not
         # own. ``None`` keeps the historical "every order" behaviour only for
         # the unscoped path.
@@ -53,7 +54,30 @@ class PurchaseCompletionActions:
             return items
         return tuple(item for item in items if item.inquiry_id in self._inquiry_ids)
 
+    def row_loan_confirmed(self, result):
+        """Optional loan only. Page release alone does not prove a status write."""
+        key = result.inquiry_id
+        if not self.in_scope(key):
+            return False
+        state = self.v12_store.business_state(key)
+        if state is not result.business_state:
+            return False
+        if state is BusinessState.PURCHASE_RECORDED:
+            return (self._confirmed_status_result is result
+                    and result.purchase_outcome is PurchaseOutcome.SAVED
+                    and self.v12_store.purchase_state(key) is PurchaseOutcome.SAVED)
+        if state not in {BusinessState.DUPLICATE_STOPPED, BusinessState.HUMAN_COMPLETED}:
+            return False
+        if result.purchase_outcome is not None or result.waiting_reason:
+            return False
+        try:
+            self.v12_store.purchase_state(key)
+        except KeyError:  # V12Store reports a missing purchase row this way.
+            return True
+        return False
+
     def process(self, result, *, at):
+        self._confirmed_status_result = None
         if not self.in_scope(result.inquiry_id):
             # Defence in depth: the coordinator is already scoped, but a result
             # from another order must never reach a Google write or a state change.
@@ -75,7 +99,12 @@ class PurchaseCompletionActions:
                 self.notify(item.inquiry_id, "PURCHASE", "SAVE_OUTCOME_UNKNOWN", at=at)
                 self._write_back(item, at=at)
                 return False  # Preserve the original surface until the outcome is verified.
-            return self._write_back(item, at=at)
+            already_known = item.inquiry_id in self._settled_status_ids
+            released = self._write_back(item, at=at)
+            if (item.inquiry_id == result.inquiry_id and not already_known
+                    and item.inquiry_id in self._settled_status_ids):
+                self._confirmed_status_result = result
+            return released
         if result.business_state is BusinessState.PURCHASE_EXCEPTION:
             code = next((e.reason_code.value for e in reversed(self.v12_store.event_history(item.inquiry_id))
                          if e.reason_code is not None), "PURCHASE_EXCEPTION")

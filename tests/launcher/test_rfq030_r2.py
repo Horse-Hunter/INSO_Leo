@@ -68,6 +68,7 @@ def test_guard_to_disk(tmp_path, monkeypatch, mode):
 @pytest.mark.parametrize("mode", [
     "mixed", "deadline", "SENT", "UNKNOWN", "SUPPRESSED", "SENDING", "RETRYABLE_FAILURE",
     "manual", "stop", "quotation", "tp", "cleanup", "protected", "outage", "window",
+    "write_pending", "excluded", "swallowed", "translated", "cancel_cleanup",
 ])
 def test_original_wait_and_worker(tmp_path, monkeypatch, mode):
     replay(tmp_path, monkeypatch, mode)
@@ -95,7 +96,7 @@ def replay(tmp_path, monkeypatch, mode):
 
             def __exit__(self, *args):
                 cleaned.set()
-                if mode == "cleanup":
+                if mode in {"cleanup", "cancel_cleanup"}:
                     failure = PageTargetCleanupError((RuntimeError(),))
                     self.admission.invalidate(failure)
                     raise failure
@@ -105,6 +106,18 @@ def replay(tmp_path, monkeypatch, mode):
                 item, stock = n.service.source_reader(key, source, order, reference, fx)
                 entered.set()
                 assert release.wait(5)
+                if mode in {"swallowed", "translated", "cancel_cleanup"}:
+                    # Emulate an adapter probing the target after initial admission.
+                    from src.launcher.research_budget import ResearchDeferred
+                    n.clock[0] = start + timedelta(seconds=121)
+                    try:
+                        self.read_checkpoint()
+                    except ResearchDeferred as exc:
+                        if mode == "translated":
+                            raise RuntimeError("BROWSER_FAILURE") from exc
+                        unavailable = SourceOutcome.SOURCE_UNAVAILABLE
+                        return type(item)(source, unavailable, replace(item.evidence, outcome=unavailable)), None
+                    pytest.fail("target creation should have been deferred")
                 begin = (n.clock[0]-start).total_seconds()
                 n.clock[0] += timedelta(seconds=5.75)
                 spans.append((source.value, begin, begin+5.75))
@@ -124,10 +137,19 @@ def replay(tmp_path, monkeypatch, mode):
         document = ("https", "docs.google.com", "/spreadsheets/d/synthetic")
         b._page_admission.hold_document(document, "foreign")
         prior_hold = b._page_admission.document_hold(document)
-        b._purchase_completion = SimpleNamespace(process=lambda *a, **kw: mode != "protected")
+        result, writes = complete_saved(n, mode, start)
+        if mode == "protected":
+            monkeypatch.setattr(b._purchase_completion, "process", lambda *a, **kw: False)
         for method in ("_observe_stage", "_seen", "_run_notifications", "_invalidate_order_view", "_refresh", "_notify"):
             monkeypatch.setattr(b, method, lambda *a, **kw: None)
-        b._complete_inquiry(SimpleNamespace(inquiry_id=n.iid, business_state=BusinessState.PURCHASE_RECORDED))
+        b._complete_inquiry(result)
+        assert result.business_state is BusinessState.PURCHASE_RECORDED
+        assert n.ledger.business_state(n.iid) is (BusinessState.STATUS_WRITE_PENDING
+            if mode == "write_pending" else BusinessState.PURCHASE_RECORDED)
+        assert len(writes) == (0 if mode in {"excluded", "protected"} else 1)
+        assert b._active_inso_inquiry is None
+        if mode in {"write_pending", "excluded"}:
+            assert not b._row_loan_ready
         assert n.worker().run_due(now=start) == 0
         futures = []
 
@@ -140,7 +162,7 @@ def replay(tmp_path, monkeypatch, mode):
                 with service.store.connect() as db:
                     db.execute("UPDATE workflow_v12_notification_recipients SET outcome=?", (mode,))
             futures.append(pool.submit(service.run_one))
-            if mode in {"legacy", "protected"}:
+            if mode in {"legacy", "protected", "write_pending", "excluded"}:
                 assert not futures[0].result(5)
                 b._stop.set()
                 return None
@@ -197,6 +219,16 @@ def replay(tmp_path, monkeypatch, mode):
             print(json.dumps({"mode": mode, "spans": spans, "kinds": kinds}))
             return
         assert not service.admit_important()
+        if mode in {"write_pending", "excluded"}:
+            assert not spans and not n.reads
+            return
+        if mode in {"swallowed", "translated", "cancel_cleanup"}:
+            job = service.store.get(n.reads[0][0])
+            assert cleaned.is_set() and len(n.reads) == 1
+            assert "ic.net" not in json.loads(job["progress"]) and not job["report"]
+            assert job["state"] == ("BLOCKED" if mode == "cancel_cleanup" else "PENDING")
+            assert service.store.resource_blocked() == (mode == "cancel_cleanup")
+            return
         assert len(spans) == (6 if mode in {"mixed", "SENDING", "RETRYABLE_FAILURE", "outage"}
                               else 0 if mode == "protected" else 1)
         if mode != "protected":
@@ -222,3 +254,43 @@ def replay(tmp_path, monkeypatch, mode):
                         assert "暂不可用" in body
             assert n.worker().run_due(now=n.clock[0]) == 0
             print(json.dumps({"mode": mode, "spans": spans, "kinds": kinds}))
+
+
+def complete_saved(n, mode, at):
+    from src.launcher.purchase_completion import PurchaseCompletionActions
+    from src.sheets import WorksheetRow
+    from src.workflow.v12_contracts import (
+        EventType,
+        PurchaseOutcome,
+        ReconciliationOutcome,
+        ReconciliationResult,
+        WorkflowEvent,
+    )
+    from src.workflow.v12_store import FakeSaveReconciler
+
+    ledger, key = n.ledger, n.iid
+    for outcome in (PurchaseOutcome.PRE_SAVE_READY, PurchaseOutcome.AI_RECOGNIZED):
+        ledger.set_purchase_state(key, "synthetic", outcome, at=at)
+    ledger.begin_save_dispatch(key, at=at, save_and_send=True)
+    ledger.record_submit_click(key, at=at)
+    proof = FakeSaveReconciler(ReconciliationResult(
+        ReconciliationOutcome.CONFIRMED_SAVED, at, saved_record_ref="rec_"+"a"*32,
+        candidate_count=1, authoritative=True, verified_fields=frozenset({"mpn", "submission_time", "new_record"})))
+    assert ledger.reconcile_unknown_save(key, proof, at=at) is PurchaseOutcome.SAVED
+    ledger.set_business_state(key, BusinessState.PURCHASE_RECORDED,
+        WorkflowEvent("confirmed-synthetic-save", key, EventType.PURCHASE_DATA_SAVED, at, "workflow"))
+    writes = []
+
+    def write(sheet, row):
+        writes.append(row)
+        if mode == "write_pending":
+            raise RuntimeError("synthetic failed Google status write")
+        n.reader.row = WorksheetRow(row, {**n.reader.row.cells, "A": "发给采购"})
+        n.refresh()
+
+    n.backend._purchase_completion = PurchaseCompletionActions(
+        workflow_store=n.queue, v12_store=ledger, reader=n.reader,
+        writer_factory=lambda: SimpleNamespace(write_purchase_status=write),
+        automatic_admission=lambda iid, now: iid == key and mode != "excluded")
+    return SimpleNamespace(inquiry_id=key, business_state=BusinessState.PURCHASE_RECORDED,
+                           purchase_outcome=PurchaseOutcome.SAVED, waiting_reason=None), writes

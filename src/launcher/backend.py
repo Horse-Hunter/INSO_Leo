@@ -3043,8 +3043,11 @@ class ProductionBackend(GuiBackend):
             self._notify()
         finally:
             self._close_inso_order_tab(preserve=preserve)
-        self._row_loan_ready = not preserve and getattr(result, "business_state", None) in {
-            BusinessState.PURCHASE_RECORDED, BusinessState.DUPLICATE_STOPPED, BusinessState.HUMAN_COMPLETED}
+        if not preserve:
+            try:
+                self._row_loan_ready = self._purchase_completion.row_loan_confirmed(result) is True
+            except Exception as error:  # noqa: BLE001 - unavailable optional proof denies only the loan
+                log_step("row-loan-unconfirmed", cause=error)
 
     def _ensure_research_ready(self, research_config, production_config) -> None:
         """Start or reuse CDP only for a due inquiry, then verify readiness."""
