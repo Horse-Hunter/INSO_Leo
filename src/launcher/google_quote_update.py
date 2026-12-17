@@ -551,6 +551,16 @@ class GoogleQuotationUpdateActions:
             raise UpdateAttemptUnconfirmed("GOOGLE_OPERATION_SURFACE_UNCONFIRMED")
 
     def open_quote_input(self):
+        # A previous process's journal entry already forbids this document.
+        # Defer before probing its stale tabs. Live page holds must still go
+        # through the original settlement path with all ownership checks.
+        admission = self._shared_admission()
+        if admission is not None:
+            admission.require_open()
+            reason = admission.document_hold(self._document_key())
+            if reason and reason.partition(":")[0] in {"WRITE_INTENT_PENDING", "WRITE_INTENT_UNKNOWN"}:
+                log_step("quote-document-deferred")
+                raise QuotationInputBusy("GOOGLE_QUOTATION_INPUT_BUSY")
         self.ensure_refresh_input_idle()
         self.open_sheet()
         self._ready_control()

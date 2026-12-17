@@ -301,12 +301,14 @@ class V13IntegratedCycle:
         notify,
         observe,
         follow_up=lambda worksheet: None,
+        notify_intervention=lambda result, event: None,
         stop_requested=lambda: False,
     ):
         self.reader, self.store, self.holds = reader, store, holds
         self.cycle, self.updater_factory = cycle, updater_factory
         self.notify, self.observe, self.stop = notify, observe, stop_requested
         self.follow_up = follow_up
+        self.notify_intervention = notify_intervention
 
     def prepare_run(self, worksheet):
         if not self.stop():
@@ -498,7 +500,13 @@ class V13IntegratedCycle:
                 raise V12Fault(FaultScope.GLOBAL_STOP, "HOLD_IDENTITY_UNAVAILABLE")
             # Strip quotation data from durable operational state.
             key, episode = self.holds.hold(replace(final, quotation=None), identity)
-            self.notify(final, key, episode)
+            # Only a fresh hold, never a historical hold being loaded at startup.
+            if not self.notify(final, key, episode):
+                self.notify_intervention(final, f"{key}:{episode}")
+        elif final is result and final.outcome is QuotationOutcome.QUOTE_FOUND:
+            # Unchanged result can be transient busy. Require durable proof
+            # before asking the owner to intervene.
+            self.notify_intervention(final, None)
         self.observe(final, key)
         return final
 

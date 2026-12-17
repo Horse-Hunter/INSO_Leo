@@ -653,6 +653,17 @@
       },
       {
         "file": "src/launcher/v13_integration.py",
+        "producer": "notify_quote_intervention",
+        "policy": "RFQ-030 only 229, newly observed active quotation hold or order deferred by a durable document intent. Recheck the same episode before transport.",
+        "positive": [
+          "tests/launcher/test_tp_safe_quotation_yield.py::test_quote_intervention_owner_only_once"
+        ],
+        "negative": [
+          "tests/launcher/test_tp_safe_quotation_yield.py::test_quote_intervention_rejects_wrong_recipient_and_prior_episode"
+        ]
+      },
+      {
+        "file": "src/launcher/v13_integration.py",
         "producer": "notify_quotation",
         "policy": "Current durable unknown write or confirmed source-status mismatch, not a transient pre-click read",
         "positive": [

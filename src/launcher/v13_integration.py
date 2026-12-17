@@ -87,6 +87,67 @@ def notify_quotation(store, result, key, episode, *, at, old_price=None, new_pri
         + "处理：请在原Google表格核对报价结果，勿直接重发或重复更新。\n"
         + ("请保持已确认的报价结果，只核对原表状态。" if status_pending else "尚不能确认此次写入成功或失败。"), None, at)
     store.observe_incident(command, evidence, occurrence=evidence["original_event"])
+    return True
+
+
+def notify_quote_intervention(store, result, event, *, at):
+    """Notify only on a new manual hold or a durable document block, never ordinary contention."""
+    from src.research.cdp_pages import google_document_key_for_spreadsheet
+
+    iid = result.inquiry_id
+    sheet = result.source_worksheet or (result.record_identity and result.record_identity.worksheet)
+    row = result.source_row_position
+    reason = result.row_error_reason
+    if event is None:
+        if not iid or not sheet or result.outcome is not QuotationOutcome.QUOTE_FOUND:
+            return
+        document = "|".join(google_document_key_for_spreadsheet(sheet.spreadsheet))
+        event = store.open_document_event(document)
+        if not event:
+            return
+        code = "QUOTE_DOCUMENT_BLOCKED"
+        detail = "同一表格仍有未确认的写入，本单报价已暂缓。请核对原写入及报价输入区，不要重复采购。"
+    else:
+        if not reason or not store.quotation_event_active(iid, event, reason.value):
+            return
+        code = reason.value
+        detail = {
+            "SOURCE_IDENTITY_UNRESOLVED": "未能定位原订单，请核对来源行。",
+            "SOURCE_IDENTITY_AMBIGUOUS": "有多个可能的来源行，请确认对应订单。",
+            "SOURCE_MPN_UNAVAILABLE": "无法读取原型号，请核对型号。",
+            "SOURCE_CHANGED": "来源行已变化，请核对订单内容。",
+            "SOURCE_STATUS_NOT_UPDATED": "报价已更新，请核对原表状态，不要重复更新。",
+            "QUOTE_PRICE_UNCOMPARABLE": "报价无法比较，请核对价格和币种。",
+            "QUOTE_INPUT_WRITE_FAILED": "报价输入未确认，请核对输入区，不要重复提交。",
+            "QUOTE_INPUT_READBACK_MISMATCH": "报价输入与读回内容不一致，请核对输入区。",
+            "UPDATE_RESULT_UNCONFIRMED": "报价更新未获确认，请核对原单，勿重复更新。",
+        }.get(code, "请核对原单及报价状态，勿重复提交。")
+    proof = {
+        "category": "quote_intervention", "module": "quotation", "inquiry_id": iid,
+        "incident_key": f"quotation:{iid}:{code}:{event}", "original_event": event,
+        "reason_code": code, "active": True, "current_business": True, "needs_owner": True,
+        "verified": True, "verified_at": at.isoformat(), "action": detail, "uncertainty": "需人工核对",
+    }
+    if code != "QUOTE_DOCUMENT_BLOCKED":
+        proof["legacy_commands"] = [f"v13:{event}:{code}"]
+    command = NotificationCommand("review-pending", iid, NotificationKind.PURCHASE_EXCEPTION,
+        (NotificationRecipient("owner", "linan229@qq.com"),), "【需要处理】报价跟进待核对",
+        f"原位置：{sheet.worksheet if sheet else '待核对'}，第{row or '未知'}行\n"
+        f"型号：{result.queried_mpn or '待核对'}\n{detail}\n原因代码：{code}", None, at)
+    store.observe_incident(command, proof, occurrence=event)
+
+
+def review_quote_intervention(store, queue, command, proof):
+    from src.research.cdp_pages import google_document_key_for_spreadsheet
+
+    event, code = proof["original_event"], proof["reason_code"]
+    if code == "QUOTE_DOCUMENT_BLOCKED":
+        item = queue.get_by_inquiry_id(command.inquiry_id)
+        document = "|".join(google_document_key_for_spreadsheet(item.record_identity.worksheet.spreadsheet))
+        active = store.open_document_event(document) == event
+    else:
+        active = store.quotation_event_active(command.inquiry_id, event, code)
+    return None if active else "EVENT_RECOVERED"
 
 
 def _diagnostic_lines(diagnostic):

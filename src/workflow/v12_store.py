@@ -812,6 +812,18 @@ class V12Store:
             return frozenset(r[0] for r in db.execute("SELECT hold_key FROM workflow_v13_holds "
                 "WHERE active=1 AND reason='UPDATE_RESULT_UNCONFIRMED'"))
 
+    def open_document_event(self, document_key):
+        """Return a stable, non-sensitive episode for the oldest unresolved write."""
+        from hashlib import sha256
+
+        with _connect(self.database_path) as db:
+            row = db.execute(
+                "SELECT intent_id FROM workflow_write_intents "
+                "WHERE document_key=? AND state IN ('PENDING','UNKNOWN') ORDER BY created_at LIMIT 1",
+                (document_key,),
+            ).fetchone()
+        return sha256(row[0].encode()).hexdigest() if row else None
+
     def quotation_event_active(self, inquiry_id, event, reason):
         with _connect(self.database_path) as db:
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}

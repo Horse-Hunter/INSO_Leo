@@ -1636,6 +1636,7 @@ class ProductionBackend(GuiBackend):
                             brief_snapshot=lambda ws: admission_brief.cached_lines(ws.spreadsheet)).run,
                         notify=lambda result,key,episode: self._notify_quotation(
                             result,key,episode,at=utc_now()), observe=self._observe_quotation,
+                        notify_intervention=self._notify_quote_intervention,
                         stop_requested=self._stop.is_set)
                     return integrated
                 self._quotation_factory = build_quotation
@@ -4655,6 +4656,12 @@ class ProductionBackend(GuiBackend):
                                      event="model-difference", module="quotation")
         notify_quotation_model_difference(self._v12_store, result, source_model, at=at, evidence=proof)
 
+    def _notify_quote_intervention(self, result, event):
+        from .v13_integration import notify_quote_intervention
+
+        if self._order_in_scope(result.inquiry_id):
+            notify_quote_intervention(self._v12_store, result, event, at=utc_now())
+
     def _notify_quotation(self, result, key, episode, *, at):
         reason = result.row_error_reason.value if result.row_error_reason else None
         event = f"{key}:{episode}"
@@ -4677,7 +4684,7 @@ class ProductionBackend(GuiBackend):
                      "uncertainty": "点击更新后等待一分钟仍未出现结果弹窗。"}
         if proof is not None:
             proof["legacy_commands"] = [f"v13:{key}:{episode}:{reason}"]
-        notify_quotation(self._v12_store, result, key, episode, at=at, evidence=proof)
+        return notify_quotation(self._v12_store, result, key, episode, at=at, evidence=proof)
 
     def _review_current_mail(self, command, now):
         import json
@@ -4692,6 +4699,10 @@ class ProductionBackend(GuiBackend):
         if any(r.address.strip().casefold() not in allowed for r in command.recipients):
             return "RECIPIENT_NOT_CONFIGURED"
         proof = json.loads(command.review or "{}")
+        if proof.get("category") == "quote_intervention":
+            from .v13_integration import review_quote_intervention
+
+            return review_quote_intervention(self._v12_store, self._store, command, proof)
         if proof.get("category") == "runtime_login":
             if (self._closed or self._owner_stop_requested or proof.get("run_id") != self._run_id
                     or proof.get("module") not in self._site_manual_wait

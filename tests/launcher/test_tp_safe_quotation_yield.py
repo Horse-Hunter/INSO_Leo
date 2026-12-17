@@ -332,3 +332,132 @@ def test_paired_actual_domain_paths_reduce_tp_queue_and_bound_observed_quote_pro
     assert old.backend._observation.modules['quotation'].cycle_elapsed_seconds == 20
     assert len(new.observed) == len(old.observed) == 2
     assert len(new.transport.calls) == len(old.transport.calls) == 2
+
+
+@pytest.mark.parametrize("state", ["UNKNOWN", "PENDING"])
+def test_restart_held_quote_defers_before_old_page_probe(tmp_path, state, monkeypatch):
+    from decimal import Decimal
+
+    from src.workflow.write_intents import SqliteWriteIntentJournal
+    from tests.launcher.test_google_quote_update import adapter, location
+    from tests.workflow.test_v13_price_refresh import refresh
+
+    actions, browser = adapter()
+    old = browser.contexts[0].pages[0]
+    old.url = location().url
+    old.owner_name = "INSO_OWNER_TAB:google-operation"
+    old.refresh_pending = old.armed = True
+    path = tmp_path / "journal.sqlite3"
+    journal = SqliteWriteIntentJournal(path)
+    journal.migrate()
+    document = "|".join(actions._document_key())
+    token = journal.begin(document, "GOOGLE_WRITE")
+    if state == "UNKNOWN":
+        journal.mark_unknown(token, "GOOGLE_WRITE_UNCONFIRMED")
+    before = journal.open_documents()
+    admission = browser._inso_page_admission
+    admission.attach_write_journal(SqliteWriteIntentJournal(path))
+    updater, result, io, _, prices, _ = refresh("采购已报价", "10", "8")
+    updater._actions = actions
+    for _ in range(2):
+        assert updater.update_one(result) is result
+    assert old.refresh_pending and not old.closed and browser.contexts[0].pages == [old]
+    assert prices.value == Decimal(10) and not io.writes
+    assert journal.open_documents() == before
+    admission.require_open()
+    admission.require_document_writable(("https", "docs.google.com", "/spreadsheets/d/other/edit"))
+    monkeypatch.setattr(old, "evaluate", lambda *_a, **_kw: pytest.fail("probed blocked tab"))
+    assert updater.update_one(result) is result
+
+    # Run the same stale-tab case through the production poll and TP scheduler.
+    from tests.workflow.test_v13_quote_update import service
+
+    a = assembly(tmp_path, monkeypatch)
+    normal, _, inputs, _, _ = service()
+    normal._actions = actions
+    a.integrated.updater_factory = lambda: normal
+    interventions = []
+    a.integrated.notify_intervention = lambda r, e: interventions.append((r.inquiry_id, e))
+    a.quotes.responses = iter([(quote(),), (), ()])
+    a.run()
+    assert a.observed[0][0].outcome is QuotationOutcome.QUOTE_FOUND
+    assert interventions == [(a.observed[0][0].inquiry_id, None)]
+    assert len(a.observed) == 2 and not inputs.writes
+    assert not a.runtime.module_resource_failed and a.tp.research.calls
+    assert old.refresh_pending and not old.closed and journal.open_documents() == before
+
+
+@pytest.mark.parametrize("case", ["document", "transient", "hold", "unbound", "closed", "settled"])
+def test_quote_intervention_owner_only_once(tmp_path, monkeypatch, case):
+    from dataclasses import replace
+
+    from src.research.cdp_pages import google_document_key_for_spreadsheet
+    from src.workflow.v13_integration import V13HoldStore
+    from src.workflow.v13_quotation import V13QuotationResult
+    from src.workflow.write_intents import SqliteWriteIntentJournal
+    from tests.workflow.test_rfq016_regressions import (
+        FLOW_NOW,
+        SHEET,
+        production_scene,
+        real_fake_smtp,
+    )
+
+    b, _, _, ledger, _, record, iid = production_scene(tmp_path)
+    monkeypatch.setattr(launcher, "utc_now", lambda: FLOW_NOW)
+    journal = SqliteWriteIntentJournal(ledger.database_path)
+    journal.migrate()
+    event = None
+    result = V13QuotationResult(iid, record.record_identity, record.model, QuotationOutcome.QUOTE_FOUND,
+                                None, None, SHEET, record.row_position)
+    if case in {"hold", "closed", "unbound"}:
+        holds = V13HoldStore(ledger.database_path)
+        holds.migrate()
+        result = replace(result, inquiry_id=None if case == "unbound" else iid,
+                         outcome=QuotationOutcome.ROW_FAILED, row_error_reason=RowErrorReason.SOURCE_CHANGED)
+        key, episode = holds.hold(result, record.record_identity)
+        event = f"{key}:{episode}"
+    elif case != "transient":
+        token = journal.begin("|".join(google_document_key_for_spreadsheet(SHEET.spreadsheet)), "GOOGLE_WRITE")
+        journal.mark_unknown(token, "GOOGLE_WRITE_UNCONFIRMED")
+    b._notify_quote_intervention(result, event)
+    if case == "closed":
+        holds.close(key)
+    elif case == "settled":
+        journal.settle(token)
+    for attempt in range(2):
+        worker, smtp = real_fake_smtp(ledger, now=FLOW_NOW, review_current=b._review_current_mail)
+        worker.run_due(now=FLOW_NOW)
+        expected = not attempt and case in {"hold", "unbound", "document"}
+        assert smtp.send_attempts == int(expected)
+        if expected:
+            assert str(smtp.message["To"]) == "linan229@qq.com"
+            assert f"第{record.row_position}行" in smtp.message.get_content()
+        b._notify_quote_intervention(result, event)
+    b.shutdown()
+
+
+def test_quote_intervention_rejects_wrong_recipient_and_prior_episode(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from src.workflow.notification_review import review_reason
+    from src.workflow.v12_contracts import NotificationRecipient
+    from src.workflow.v13_integration import V13HoldStore
+    from src.workflow.v13_quotation import V13QuotationResult
+    from tests.workflow.test_rfq016_regressions import FLOW_NOW, SHEET, production_scene
+
+    b, _, _, ledger, _, record, iid = production_scene(tmp_path)
+    monkeypatch.setattr(launcher, "utc_now", lambda: FLOW_NOW)
+    holds = V13HoldStore(ledger.database_path)
+    holds.migrate()
+    result = V13QuotationResult(iid, record.record_identity, record.model, QuotationOutcome.ROW_FAILED,
+                                None, RowErrorReason.SOURCE_CHANGED, SHEET, record.row_position)
+    key, episode = holds.hold(result, record.record_identity)
+    b._notify_quote_intervention(result, f"{key}:{episode}")
+    command, = ledger.claim_due_notifications(now=FLOW_NOW)
+    wrong = replace(command, recipients=(NotificationRecipient("other", "other@example.invalid"),))
+    assert review_reason(wrong, FLOW_NOW) == "BUSINESS_EVENT_UNVERIFIED"
+    holds.close(key)
+    _, later = holds.hold(result, record.record_identity)
+    assert later != episode
+    assert b._review_current_mail(command, FLOW_NOW) == "EVENT_RECOVERED"
+    b.shutdown()

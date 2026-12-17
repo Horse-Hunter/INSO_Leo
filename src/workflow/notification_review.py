@@ -38,6 +38,18 @@ def review_reason(command, now):
             return "REASON_UNVERIFIED"
         category = proof.get("category")
         from .automatic_admission import age_reason
+        if category == "quote_intervention":
+            from .v13_quotation import RowErrorReason
+
+            code, event = proof["reason_code"], proof["original_event"]
+            if (proof["module"] != "quotation" or proof.get("inquiry_id") != command.inquiry_id
+                    or proof["incident_key"] != f"quotation:{command.inquiry_id}:{code}:{event}"
+                    or len(command.recipients) != 1 or command.recipients[0].address != "linan229@qq.com"
+                    or (code == "QUOTE_DOCUMENT_BLOCKED" and
+                        (not command.inquiry_id or not re.fullmatch(r"[0-9a-f]{64}", event)))
+                    or (code != "QUOTE_DOCUMENT_BLOCKED" and code not in {r.value for r in RowErrorReason})):
+                return "BUSINESS_EVENT_UNVERIFIED"
+            return None
         if category == "runtime_login":
             if (proof.get("reason_code") != {"INSO": "INSO_AUTHENTICATION_REQUIRED", "IC.net": "IC_NET_VERIFICATION_REQUIRED"}.get(proof.get("module"))
                     or proof.get("module") not in {"INSO", "IC.net"}
