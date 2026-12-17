@@ -106,3 +106,9 @@ Guard audit against installed source (line references are locators, never identi
 - Owner 人工确认目标行未见实际写入，接受 Google 表格重复写入风险，明确授权仅将对应 ERP 已有报价写入 Google 报价输入并点击更新，不再提交 ERP 采购。保留既有切换授权。该确认不能独立定位文档意图 635781aeb7 的动作、14 格历史或后发效果，不将其标记 NOT_APPLIED。
 - 对照同哈希副本，询价 fde2107a87 采购 SAVED，报价保护 UPDATE_RESULT_UNCONFIRMED 仍 active，quotation 仅有 effect_uncertain，无该单采购价格基线。不可据此拼装 ERP 报价。manual_order.py 对此原保护拒绝单笔重跑，安装器和备份门禁均拒绝非零写入。未重放、补写、提交采购、结算、安装或启动。
 - 请 CEO 复核在原授权 Windows 会话内取得独立 ERP 原报价、Google 操作历史和无在途证据的可用路径，区分原意图受控处置及仅表格补写。实际单笔结算仍须独立审核。不得以风险接受直接解除原保护。状态 STILL_UNKNOWN / RECOVERY_BLOCKED。
+
+## 2026-12-17 23:46–23:49 CST · Owner 例外安装 R3，生产首轮再次暂停
+
+- Owner 明确授权绕过此前报告的安装阻断并运行。实际为人工差异覆盖，未取得标准安装/数据库门禁 PASS，未变更脚本、系统权限或账本保护。核对停机后原主库与取证副本同哈希、原程序/候选两份清单和全部文件，未见 INSO 进程，独占读取数据库期间分别替换仅有差异的 _internal/base_library.zip、INSO_V1.7.exe。旧两文件 .prev、原清单和配置保存在本机 release-backups/RFQ030-20261217-2337-forensic/r3-switch。两配置哈希保持。正式目录 EXE 7f1b71efc00a20432b1dfb64040f2856ac7a8bfd2e92319a67bd524ad49e5e45。VerifyInstalledOnly PASS 2876，--self-check 与 --preview-self-check 均退出 0。
+- 由原桌面正式目录打开并点击开始运行。新进程 38124、36620 响应，原 Chrome 16560 保留。23:48:13–25 inquiry completed 11.703s；23:48:25–23:49:08 quotation failed 43.000s；23:49:09.401 GOOGLE_TAB_IDENTITY_UNCONFIRMED / V12Fault / google-quote-update-450。未见目标价调研完成。未重复启动。
+- 固定源码 src/launcher/google_quote_update.py:426–451 ensure_refresh_input_idle，匹配文档页进入 __insoRefreshPending 分支后 require_owner 拒绝。第 450 行组合条件为本地租约缺失、原生角色或页面标识不匹配，尚无法区分具体子条件。未证明与下午未知写入或两次历史暂停同因。未关闭或改写受保护页面，未重放旧单。首轮后 44 SETTLED、原 1 UNKNOWN 635781aeb7、4 active holds 含 fde2107a87、收件人 251/46/2 保持。实际安装已完成，生产验收未通过，保留暂停现场待定点处置。
