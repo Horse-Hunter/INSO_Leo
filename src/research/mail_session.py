@@ -66,7 +66,9 @@ class DetailedReadSession(ResearchMarketSession):
             try:
                 with market_read_pages("mail-" + sha256(task_id.encode()).hexdigest()[:12] + "-" + uuid4().hex[:16], self._admission, recover_closed=True, checkpoint=checkpoint):
                     result = self._service.read_detailed_source(source, order, now=reference, fx=fx)
-                checkpoint()
+                # After exact-owned cleanup retain a completed observation even
+                # if the mail deadline elapsed. Never start another read on it.
+                getattr(self, "read_complete", checkpoint)()
                 return result
             except ReadOnlyPageClosed:
                 import logging

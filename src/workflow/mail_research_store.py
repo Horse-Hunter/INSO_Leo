@@ -8,6 +8,15 @@ from src.order_mail.research_requests import ACCOUNT, TRIGGER_POLICY
 
 from .v12_store import create_verified_backup
 
+# SENDING includes the original worker's preparation claim, before SMTP.
+# RETRYABLE_FAILURE still has an outstanding delivery. No terminal state qualifies.
+_OPEN_IMPORTANT = """
+    c.kind='IMPORTANT_ORDER' AND c.created_at>? AND c.created_at<=?
+    AND EXISTS (SELECT 1 FROM workflow_v12_notification_recipients r
+                WHERE r.command_id=c.command_id
+                AND r.outcome IN ('PENDING','SENDING','RETRYABLE_FAILURE'))
+"""
+
 
 class MailResearchStore:
     def __init__(self, path, *, capacity=64):
@@ -220,8 +229,27 @@ class MailResearchStore:
             row = db.execute("SELECT * FROM workflow_mail_research WHERE task_id=?", (key,)).fetchone()
         return dict(row) if row else None
 
+    def important_open(self, key, clock, window):
+        """Recheck the original notice, not the later research creation time."""
+        try:
+            with self.connect(timeout=0.05) as db:
+                db.execute("PRAGMA query_only=ON")
+                from datetime import datetime
+
+                now = clock()
+                row = db.execute(
+                    "SELECT c.created_at FROM workflow_v12_notification_commands c WHERE c.command_id=? AND "
+                    + _OPEN_IMPORTANT, (key, (now-window).isoformat(), now.isoformat())
+                ).fetchone()
+                if row is None:
+                    return False
+                created = datetime.fromisoformat(row[0])
+                return created <= clock() < created + window
+        except (sqlite3.Error, TypeError, ValueError, OverflowError):
+            return False
+
     def claim(self, now, *, important_since=None):
-        with self.connect() as db:
+        with self.connect(timeout=0.05 if important_since is not None else 10) as db:
             db.execute("BEGIN IMMEDIATE")
             if important_since is None:
                 row = db.execute("SELECT * FROM workflow_mail_research WHERE state='PENDING' AND (origin!='imap' OR CASE WHEN json_valid(payload) THEN json_extract(payload,'$.trigger_policy') END='subject-only-v1') AND (next_at IS NULL OR next_at<=?) ORDER BY created_at,task_id LIMIT 1", (now.isoformat(),)).fetchone()
@@ -231,9 +259,7 @@ class MailResearchStore:
                     SELECT m.* FROM workflow_mail_research m
                     JOIN workflow_v12_notification_commands c ON c.command_id=m.task_id
                     WHERE m.state='PENDING' AND m.origin='business' AND (m.next_at IS NULL OR m.next_at<=?)
-                      AND c.kind='IMPORTANT_ORDER' AND c.created_at>? AND c.created_at<=?
-                      AND EXISTS (SELECT 1 FROM workflow_v12_notification_recipients r
-                                  WHERE r.command_id=m.task_id AND r.outcome='PENDING')
+                      AND """ + _OPEN_IMPORTANT + """
                     ORDER BY c.created_at,m.task_id LIMIT 1
                 """, (now.isoformat(), important_since.isoformat(), now.isoformat())).fetchone()
             if row is None:

@@ -64,6 +64,11 @@ class FakeFrame:
 
 
 class FakePage:
+    def locator(self, selector):
+        # Shell pages have no SMS input. An unsupported selector remains a test error.
+        assert selector == "#YZM"
+        return FakeLocator(0)
+
     def __init__(self, context, *, shell: bool = False, grid: str = "visible") -> None:
         self.context = context
         self.closed = False

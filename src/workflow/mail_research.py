@@ -93,7 +93,10 @@ class MailResearchService:
     def __init__(self, *, store, inbox_factory, source_reader, fx_provider, catalog,
                  outbox, worker, clock=lambda: datetime.now(UTC), timer=monotonic,
                  admit=lambda: True, refresh_catalog=None, recover_business=None, review_business_job=None,
-                 admit_important=lambda: False, important_window=None):
+                 admit_important=lambda: False, important_window=None, borrowed_reader=None,
+                 loan_generation=lambda: None):
+        self.loan_generation = loan_generation
+        self.borrowed_reader = borrowed_reader
         self.admit_important, self.important_window = admit_important, important_window
         self.store, self.inbox_factory, self.source_reader = store, inbox_factory, source_reader
         self.fx_provider, self.catalog, self.outbox, self.worker = fx_provider, catalog, outbox, worker
@@ -231,6 +234,7 @@ class MailResearchService:
         if self.stop_event.is_set() or self._resource_blocked:
             return False
         borrowed = not self.admit()
+        generation = self.loan_generation() if borrowed else None
         if borrowed and (not self.important_window or not self.review_business_job or not self.admit_important()):
             return False
         now = self.clock()
@@ -239,6 +243,13 @@ class MailResearchService:
         if job is None:
             return False
         key = job["task_id"]
+
+        def still_open():
+            return (not self.stop_event.is_set() and self.admit_important()
+                    and self.loan_generation() == generation
+                    and self.store.important_open(key, self.clock, self.important_window)
+                    and self.admit_important() and self.loan_generation() == generation)
+
         try:
             progress = json.loads(job["progress"])
             payload = json.loads(job["payload"])
@@ -280,11 +291,14 @@ class MailResearchService:
                     return False
                 if source.value in progress:
                     continue
-                if self.stop_event.is_set() or not (self.admit_important() if borrowed else self.admit()):
+                if self.stop_event.is_set() or not (still_open() if borrowed else self.admit()):
                     self.store.finish(key, state="PENDING")
                     return False
                 try:
-                    result, stock = self.source_reader(key, source, order, reference, fx)
+                    if borrowed and self.borrowed_reader is not None:
+                        result, stock = self.borrowed_reader(key, source, order, reference, fx, still_open)
+                    else:
+                        result, stock = self.source_reader(key, source, order, reference, fx)
                 except Exception as error:
                     # Uncertain resource ownership must never be turned into a successful report.
                     from src.research.cdp_pages import PageTargetCleanupError

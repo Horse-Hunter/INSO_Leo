@@ -887,6 +887,7 @@ class ProductionBackend(GuiBackend):
         self._idle_empty_polls = 0
         self._idle_login_since = utc_now()
         self._row_cooldown_until = None
+        self._row_loan_ready = False
         self._inquiries = []
         self._poll_inquiries = set()
         self._poll_quotation_completed = set()
@@ -3023,6 +3024,7 @@ class ProductionBackend(GuiBackend):
 
     def _complete_inquiry(self, result):
         """Settle each row before starting the next; never defer to batch drain."""
+        self._row_loan_ready = False
         preserve = True  # An exception before settlement must retain the surface.
         self._observe_stage("inquiry", "核验采购处理与邮件状态", order_ref=result.inquiry_id)
         try:
@@ -3041,6 +3043,8 @@ class ProductionBackend(GuiBackend):
             self._notify()
         finally:
             self._close_inso_order_tab(preserve=preserve)
+        self._row_loan_ready = not preserve and result.business_state.value not in {
+            "STATUS_WRITE_PENDING", "SUBMIT_UNCONFIRMED", "INTERRUPTED_POSSIBLY_SENT", "PURCHASE_EXCEPTION"}
 
     def _ensure_research_ready(self, research_config, production_config) -> None:
         """Start or reuse CDP only for a due inquiry, then verify readiness."""
@@ -4306,6 +4310,7 @@ class ProductionBackend(GuiBackend):
         finally:
             with self._lock:
                 self._row_cooldown_until = None
+                self._row_loan_ready = False
             self._observation.finish_stage("inquiry")
 
     def _business_completed(self, inquiry_id):

@@ -70,17 +70,29 @@ def build_mail_research(backend):
     )
     admission = PageResourceAdmission(parent=backend._page_admission)
     budget = backend._background_research_budget
-    def read(key, source, order, reference, fx):
+    def read(key, source, order, reference, fx, still_open=None):
         from src.research.cdp_pages import PageTargetCleanupError
 
         from .research_budget import ResearchDeferred
-        with budget.background() as checkpoint:
+        with budget.background() as check_budget:
+            def checkpoint():
+                check_budget()
+                if still_open is not None and not still_open():
+                    raise ResearchDeferred("IMPORTANT_WINDOW_CLOSED")
+                check_budget()
+
             try:
+                checkpoint()
                 with DetailedReadSession(rc, admission) as session:
                     session.read_checkpoint = checkpoint
+                    # Completed, isolated data can be checkpointed after preemption.
+                    # A failed __exit__ still prevents returning it to the store.
+                    if still_open is not None:
+                        session.read_complete = admission.require_open
                     checkpoint()
                     result = session.read_source(key, source, order, reference, fx)
-                    checkpoint()
+                    if still_open is None:
+                        check_budget()
                     return result
             except PageTargetCleanupError:
                 if not admission.failed_locally:
@@ -134,8 +146,15 @@ def build_mail_research(backend):
         refresh_catalog=refresh_catalog,
         review_business_job=lambda job, payload, now: review_business_job(backend, job, payload, now),
         recover_business=lambda now: recover_business_reports_and_supplements(backend, now),
-        important_window=BUSINESS_REPORT_WAIT,
-        admit_important=lambda: (budget.row_window and not backend._stop.is_set()
+        important_window=BUSINESS_REPORT_WAIT, borrowed_reader=read,
+        loan_generation=lambda: budget.generation,
+        admit_important=lambda: (budget.row_window and backend._row_loan_ready
+                                 and backend._module_contexts == ["inquiry"]
+                                 and admission.is_open_nonblocking() and not backend._stop.is_set()
+                                 and not backend._closed and not backend._owner_stop_requested
+                                 and not backend._closing_intent.is_set()
+                                 and not backend._keepalive_protected_targets and not backend._site_manual_wait
+                                 and backend._inso_session is None and backend._active_inso_inquiry is None
                                  and not backend._manual_busy and backend._manual_request is None
                                  and not backend.login_all_running() and not backend.order_mail_running()),
         admit=lambda: (backend._poll_idle.is_set() and not backend._manual_busy
