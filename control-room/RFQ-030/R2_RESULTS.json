@@ -1,0 +1,387 @@
+{
+  "status": "REVIEW_REQUIRED / NOT_READY_FOR_INSTALL",
+  "source": "3e0bd24ca7f0b1ddc288b76bc430f162d0521246",
+  "tree": "6b79ca11545d56d2c6f864f0855ee502552010f1",
+  "local": "d6202d84f54e2ab639f111a2681f9ed50298b0c5",
+  "trees": {
+    "src": "0b4023367c766ff7019fd517b2cda28af55350b7",
+    "tests": "3e416570069b4427466867afb7c87349f11cd368",
+    "packaging": "5785d214c9d98317081d2de9921e2241d9bb35b2",
+    "scripts": "b8215979c480c056b681c83d16f904d6c4ad74ee"
+  },
+  "commands": [
+    "python -m pytest tests -q -rsfE --tb=short --basetemp=.tmp/pytest/r2freeze --junitxml=.tmp/r2freeze.xml",
+    "python -m pytest tests/launcher/test_rfq030_r2.py -q -s --tb=short",
+    "python -m ruff check (git diff 06980b0 HEAD --name-only)",
+    "git diff 06980b0 HEAD --check",
+    "scripts/build_windows_release.ps1 -BuildOnly -Version 1.7 -PythonExecutable <locked-3.12.10>",
+    "scripts/verify_release_candidate.ps1 -CandidateDir <staging> -Manifest control-room/RFQ-030/R2_FILES.sha256",
+    "scripts/test_install_gates.ps1"
+  ],
+  "regression": {
+    "tests": "4487",
+    "failures": "2",
+    "errors": "0",
+    "skipped": "12",
+    "time": "401.382",
+    "passed": 4473
+  },
+  "skips": {
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_username_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_company_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_password_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_url_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_provider_get_login_round_trips": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_encoding.py::test_non_ascii_repr_still_redacts_password_and_username": "PowerShell host cannot use Windows DPAPI; encoding smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_default_backend_can_be_built_with_overrides": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_smoke_missing_site_fails_closed": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_smoke_corrupt_vault_fails_closed": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/core/test_vault_backend_smoke.py::test_smoke_missing_powershell_fails_closed": "PowerShell host cannot use Windows DPAPI; smoke skipped.",
+    "tests/sheets/test_google_api_service.py::test_key_file_is_read_from_a_dpapi_protected_copy": "CurrentUser DPAPI unavailable on this host",
+    "tests/workflow/test_v12_evidence_and_safety.py::test_existing_path_rejects_symlink_escape_when_supported": "symlink creation not available in this test environment"
+  },
+  "failed_or_error": [
+    "tests/sheets/test_service_account_auth.py::test_dpapi_protection_hides_the_private_key_without_losing_it",
+    "tests/sheets/test_service_account_auth.py::test_no_private_key_material_is_committed_anywhere"
+  ],
+  "baseline_comparison": [
+    {
+      "nodeid": "tests/launcher/test_inso_session.py::test_ordinary_login_recovery_rejects_a_wrong_origin",
+      "before": "InsoAuthenticationError: LOGIN_PAGE_UNAVAILABLE vs AUTHENTICATION_REQUIRED",
+      "after": "pass"
+    },
+    {
+      "nodeid": "tests/launcher/test_safe_yield_surfaces.py::test_quotation_checkpoint_uses_existing_owned_close_and_preserves_protection[closed]",
+      "before": "AssertionError: settle returned False, expected True",
+      "after": "pass"
+    },
+    {
+      "nodeid": "tests/launcher/test_safe_yield_surfaces.py::test_quotation_checkpoint_uses_existing_owned_close_and_preserves_protection[failed_close]",
+      "before": "Failed: DID NOT RAISE V12Fault",
+      "after": "pass"
+    },
+    {
+      "nodeid": "tests/launcher/test_safe_yield_surfaces.py::test_closed_controller_is_not_rebound_after_tp_client_recovery",
+      "before": "AssertionError: settle returned False, expected True",
+      "after": "pass"
+    },
+    {
+      "nodeid": "tests/sheets/test_service_account_auth.py::test_dpapi_protection_hides_the_private_key_without_losing_it",
+      "before": "ProtectedStoreError: Windows CurrentUser protection failed (2)",
+      "after": "failure"
+    },
+    {
+      "nodeid": "tests/sheets/test_service_account_auth.py::test_no_private_key_material_is_committed_anywhere",
+      "before": "AssertionError: historical RFQ-026 log marker line 65, no PEM block on that line",
+      "after": "failure"
+    }
+  ],
+  "legacy_rollback": {
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[False-formal_v13]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[False-formal_v12]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[True-formal_v13]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_actual_preserved_reader_can_rollback_with_outstanding_follow_up[True-formal_v12]": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_real_sidecar_write_failure_preserves_saved_purchase_and_fails_closed": "pass",
+    "tests/workflow/test_follow_up_rollback.py::test_sidecar_migration_is_additive_backup_verified_and_idempotent": "pass"
+  },
+  "r2_cases": {
+    "tests/launcher/test_rfq030_r2.py::test_guard_to_disk[direct]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_guard_to_disk[wrapped]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_guard_to_disk[cleanup]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[mixed]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[deadline]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[SENT]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[UNKNOWN]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[SUPPRESSED]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[SENDING]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[RETRYABLE_FAILURE]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[manual]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[stop]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[quotation]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[tp]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[cleanup]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[protected]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[outage]": "pass",
+    "tests/launcher/test_rfq030_r2.py::test_original_wait_and_worker[window]": "pass"
+  },
+  "fixtures": {
+    "timings": "simulated seconds, not live site timings",
+    "before": [
+      {
+        "mode": "legacy",
+        "spans": [],
+        "kinds": [
+          "basic",
+          "basic"
+        ]
+      }
+    ],
+    "r1": [
+      {
+        "mode": "deadline",
+        "assertion_line": 200,
+        "spans": [
+          [
+            "ic.net",
+            119.0,
+            124.75
+          ],
+          [
+            "findchips",
+            124.75,
+            130.5
+          ],
+          [
+            "hqew",
+            130.5,
+            136.25
+          ],
+          [
+            "lcsc",
+            136.25,
+            142.0
+          ],
+          [
+            "bom.ai",
+            142.0,
+            147.75
+          ],
+          [
+            "inso",
+            147.75,
+            153.5
+          ]
+        ]
+      },
+      {
+        "mode": "SENT",
+        "assertion_line": 200,
+        "spans": [
+          [
+            "ic.net",
+            40.0,
+            45.75
+          ],
+          [
+            "findchips",
+            45.75,
+            51.5
+          ],
+          [
+            "hqew",
+            51.5,
+            57.25
+          ],
+          [
+            "lcsc",
+            57.25,
+            63.0
+          ],
+          [
+            "bom.ai",
+            63.0,
+            68.75
+          ],
+          [
+            "inso",
+            68.75,
+            74.5
+          ]
+        ]
+      },
+      {
+        "mode": "UNKNOWN",
+        "assertion_line": 200,
+        "spans": [
+          [
+            "ic.net",
+            40.0,
+            45.75
+          ],
+          [
+            "findchips",
+            45.75,
+            51.5
+          ],
+          [
+            "hqew",
+            51.5,
+            57.25
+          ],
+          [
+            "lcsc",
+            57.25,
+            63.0
+          ],
+          [
+            "bom.ai",
+            63.0,
+            68.75
+          ],
+          [
+            "inso",
+            68.75,
+            74.5
+          ]
+        ]
+      },
+      {
+        "mode": "SUPPRESSED",
+        "assertion_line": 200,
+        "spans": [
+          [
+            "ic.net",
+            40.0,
+            45.75
+          ],
+          [
+            "findchips",
+            45.75,
+            51.5
+          ],
+          [
+            "hqew",
+            51.5,
+            57.25
+          ],
+          [
+            "lcsc",
+            57.25,
+            63.0
+          ],
+          [
+            "bom.ai",
+            63.0,
+            68.75
+          ],
+          [
+            "inso",
+            68.75,
+            74.5
+          ]
+        ]
+      }
+    ],
+    "r2": [
+      {
+        "mode": "mixed",
+        "spans": [
+          [
+            "ic.net",
+            40.0,
+            45.75
+          ],
+          [
+            "findchips",
+            45.75,
+            51.5
+          ],
+          [
+            "hqew",
+            51.5,
+            57.25
+          ],
+          [
+            "lcsc",
+            57.25,
+            63.0
+          ],
+          [
+            "bom.ai",
+            63.0,
+            68.75
+          ],
+          [
+            "inso",
+            68.75,
+            74.5
+          ]
+        ],
+        "kinds": [
+          "detailed",
+          "detailed"
+        ]
+      },
+      {
+        "mode": "deadline",
+        "spans": [
+          [
+            "ic.net",
+            119.0,
+            124.75
+          ]
+        ],
+        "kinds": [
+          "basic",
+          "basic"
+        ]
+      },
+      {
+        "mode": "outage",
+        "spans": [
+          [
+            "ic.net",
+            40.0,
+            45.75
+          ],
+          [
+            "findchips",
+            45.75,
+            51.5
+          ],
+          [
+            "hqew",
+            51.5,
+            57.25
+          ],
+          [
+            "lcsc",
+            57.25,
+            63.0
+          ],
+          [
+            "bom.ai",
+            63.0,
+            68.75
+          ],
+          [
+            "inso",
+            68.75,
+            74.5
+          ]
+        ],
+        "kinds": [
+          "basic",
+          "basic"
+        ]
+      }
+    ]
+  },
+  "install_gate": "BLOCKED: Win32_Process enumeration access denied, offline backup report not generated",
+  "real_new_mail": "NOT_VERIFIED",
+  "historical_trigger": "UNKNOWN",
+  "production_switch": false,
+  "local_log_sha256": {
+    "r2freeze.log": "9e620593d9d90baf3403b247280559a2c49e2444367bd6bb9ba226f2d3504417",
+    "r2freeze.xml": "93d5446c707c60bbc37eba842681e771d64cf02d0f586125b8496673c01fb163",
+    "r2finaltarget.log": "e254ef898fbcaa559ef3d242ee533c45a6e88a6a30e3934c3780447b4655a207",
+    "full.log": "33ee66533f42aa2cb1a5723b235e3f12821b01b5c7727dabb4999248d1e95b73",
+    "base.log": "62cc2633359a7ddeacf38860eafe1b3a6780b35b720ba228472b3e68404fc7c1",
+    "base2.log": "6600ea45dfbabe2f8c386e3b269192bcfd895fd29e7a9e776c7bc0e9e73393e3"
+  },
+  "artifacts": {
+    "R2_FILES.sha256": "6b30c8cec5db1ef6caaa01c5fba6e450a4d0d000ebb3184c859fb6ecbfc3a1a8",
+    "R2_MODULES.sha256": "7e33a53186c41796e25d777f4145bf85225f049c5ef0990754b59b720dfdc7f9"
+  },
+  "exe_sha256": "44d759e7f92ddf7acf9f8579c4c0b7c30b942c13db73a91eb0c42092bd456493",
+  "verification": [
+    "manifest_entries = 2876",
+    "files_on_disk = 2876",
+    "missing = 0",
+    "hash_mismatch = 0",
+    "unexpected = 0",
+    "VERIFY_RESULT = PASS"
+  ],
+  "scan_pass": true,
+  "self_check_pass": true
+}

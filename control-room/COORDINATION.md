@@ -1,6 +1,6 @@
-# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— CEO R1 要求整改
+# RFQ-030 · V1.7 安全暂停与详细询价 R2 · 2026-12-17
 
-**当前状态：`CHANGES_REQUESTED / NOT_READY_FOR_INSTALL`。** [CEO Review R1](RFQ-030/REVIEW.md) 针对固定证据提交 `5073e5a0ee850509f88302ac1d86d1e80683cdc0`。现场据报告程序未崩溃，而是报价业务安全暂停，具体触发仍 UNKNOWN；已修正告警分类，未闭环根因。重要询价详细报告因轮内调研阻塞迟到，借用既有订单间安全等待的方向合理，须修复逐站期限/待发保护并证实真实并发接线；全量回归安全相关失败须归因。候选 30843143… 禁止安装，继续同一 Executor/独立工作树完成 R2。生产据报仍暂停，优先只读核实安全恢复条件，未经另行 Owner 授权不停止/安装/启动；无历史重放，无正式晋升。 [Task Spec](RFQ-030/TASK_SPEC.md) · [Executor 报告](https://github.com/Horse-Hunter/INSO_Leo/blob/5073e5a0ee850509f88302ac1d86d1e80683cdc0/control-room/RFQ-030/FINAL_REPORT.md)。RFQ-028 结案，RFQ-029 观察与历史保护保留。
+**REVIEW_REQUIRED / NOT_READY_FOR_INSTALL**。16:40:52 再次出现 Google 标签页身份核验失败。16:24:51 同一文档有一笔未结算写入，保留 UNKNOWN，禁止重放。两次暂停的具体触发点仍未知。已修复借用等待窗口时跨截止及收件人终态后继续查询的问题。回归仍有两项基线失败，安装检查无法证明进程状态。请 CEO [Review RFQ-030](RFQ-030/FINAL_REPORT.md)，见[执行证据](RFQ-030/EXECUTION_LOG.md)及[机器结果](RFQ-030/R2_RESULTS.json)。未切换生产，所有既有保护与历史 UNKNOWN 保留。
 
 ---
 
