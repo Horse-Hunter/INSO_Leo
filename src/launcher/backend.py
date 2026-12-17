@@ -3043,8 +3043,8 @@ class ProductionBackend(GuiBackend):
             self._notify()
         finally:
             self._close_inso_order_tab(preserve=preserve)
-        self._row_loan_ready = not preserve and result.business_state.value not in {
-            "STATUS_WRITE_PENDING", "SUBMIT_UNCONFIRMED", "INTERRUPTED_POSSIBLY_SENT", "PURCHASE_EXCEPTION"}
+        self._row_loan_ready = not preserve and getattr(result, "business_state", None) in {
+            BusinessState.PURCHASE_RECORDED, BusinessState.DUPLICATE_STOPPED, BusinessState.HUMAN_COMPLETED}
 
     def _ensure_research_ready(self, research_config, production_config) -> None:
         """Start or reuse CDP only for a due inquiry, then verify readiness."""

@@ -15,6 +15,7 @@ from src.launcher import mail_research_composition as composition
 from src.research.cdp_pages import PageTargetCleanupError
 from src.research.runtime import ResearchRuntimeConfig
 from src.workflow.mail_research import SourceOutcome
+from src.workflow.v12_contracts import BusinessState
 from src.workflow.v12_faults import V12Fault
 from tests.launcher.test_business_mail_fallback import notice
 from tests.launcher.test_runtime_safety_notice import NOW, harness
@@ -126,7 +127,7 @@ def replay(tmp_path, monkeypatch, mode):
         b._purchase_completion = SimpleNamespace(process=lambda *a, **kw: mode != "protected")
         for method in ("_observe_stage", "_seen", "_run_notifications", "_invalidate_order_view", "_refresh", "_notify"):
             monkeypatch.setattr(b, method, lambda *a, **kw: None)
-        b._complete_inquiry(SimpleNamespace(inquiry_id=n.iid, business_state=SimpleNamespace(value="PURCHASE_RECORDED")))
+        b._complete_inquiry(SimpleNamespace(inquiry_id=n.iid, business_state=BusinessState.PURCHASE_RECORDED))
         assert n.worker().run_due(now=start) == 0
         futures = []
 
