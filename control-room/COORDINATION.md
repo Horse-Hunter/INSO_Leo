@@ -1,6 +1,6 @@
-# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— CEO R2
+# RFQ-030 · V1.7 安全暂停与详细市场询价（2026-12-17）— CEO R3
 
-**当前状态：`CHANGES_REQUESTED / PRODUCTION_RECOVERY_BLOCKED`。** [CEO Review R2](RFQ-030/REVIEW.md) 针对固定证据 `b38447798592272b29411824574f29370fd23ca1`。两次业务暂停的具体触发 UNKNOWN，诊断链审核接受，不再重复历史查因。16:24:51 新增 1 UNKNOWN 写入与新增 hold，须优先现场只读核实外部效果及恢复条件；不能重启清除保护。R2 已通过截止/收件人终态差分验证及主要回归归因，尚须补齐真实结算判据及适配器吞掉中断的两项窄修。候选 44d759e7… 不批准安装；Windows CurrentUser/进程枚举及备份门禁未过。继续唯一 Executor 的原隔离工作树完成 R3，不改其他业务或历史保护。无额外生产授权，不重放、不晋升。 [R2 报告](https://github.com/Horse-Hunter/INSO_Leo/blob/b38447798592272b29411824574f29370fd23ca1/control-room/RFQ-030/FINAL_REPORT.md) · [Task Spec](RFQ-030/TASK_SPEC.md)。RFQ-028 结案、RFQ-029 观察保留。
+**当前状态：`PASS_SOURCE_AND_OFFLINE_CANDIDATE / PRODUCTION_RECOVERY_BLOCKED`。** [CEO Review R3](RFQ-030/REVIEW.md) 已独立接受 R3 两项定点修复及离线候选。固定源码 `c6b12012af1086dd029b56e08237df77609a6f98`、证据 `16c613ffb820991d408db10c29baa4d66bf2d049`、唯一候选 EXE `7f1b71efc00a20432b1dfb64040f2856ac7a8bfd2e92319a67bd524ad49e5e45`；不再另开全面修复轮或重复构建。实际两次历史暂停具体触发 UNKNOWN，真实自然详细邮件未验收。23:19 现场仍暂停，44 SETTLED / 1 UNKNOWN、4 holds、2 UNKNOWN 收件人；本次唯一未知与报价 hold 同文档但具体动作/结果未证。CEO 决定：原 Executor 自行使用已授权只读工具有界核对；证据确证 APPLIED/NOT_APPLIED 则准备仅本笔审计和干跑方案（实际处置需专笔授权）；不能证明则保持 UNKNOWN/hold/文档阻断，不重放、伪结算或绕过门禁。优先固定 R3 一次受控切换，不盲重启旧版。Win32_Process/CurrentUser、在途证明与有效回滚快照仍待核验，正常 Stop/生产安装/Start 各自需 Owner 明确授权，实际执行必须门禁通过。当前仅授权只读取证和隔离恢复准备；不合并源码、不晋升、不清历史保护。[R3 报告](https://github.com/Horse-Hunter/INSO_Leo/blob/16c613ffb820991d408db10c29baa4d66bf2d049/control-room/RFQ-030/FINAL_REPORT.md) · [R2 历史](https://github.com/Horse-Hunter/INSO_Leo/blob/731f8bb763a026def644da58e5111b053dc439bc/control-room/RFQ-030/REVIEW.md) · [Task Spec](RFQ-030/TASK_SPEC.md)。RFQ-028 结案、RFQ-029 观察保留。
 
 ---
 
